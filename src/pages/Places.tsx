@@ -7,7 +7,7 @@ import { Errors, Field, Loading, check, fmtDate, must, useApp, useLoad, useRun }
 
 interface Cat { id: number; label_fr: string }
 interface Row { id: string; name: string; city: string; neighborhood: string | null; status: string; verification: string; is_demo: boolean }
-interface Photo { id: string; storage_path: string; credit: string | null; rights_confirmed: boolean }
+interface Photo { id: string; storage_path: string; credit: string | null; rights_confirmed: boolean; source_url?: string | null; license?: string | null; license_url?: string | null }
 type Status = PlaceForm['status'];
 const STATUS: Record<string, string> = { draft: 'Brouillon', pending: 'En attente', published: 'Publié', archived: 'Archivé' };
 
@@ -80,7 +80,7 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
   const [errors, setErrors] = useState<string[]>([]);
   const set = <K extends keyof F>(k: K, v: F[K]) => setF({ ...f, [k]: v });
   const readOnly = !canWrite && f.id !== null && f.status !== 'draft' && f.status !== 'pending';
-  const photos = useLoad(async () => (f.id ? ((must(await sb.from('place_photos').select('id,storage_path,credit,rights_confirmed').eq('place_id', f.id).order('sort')) as Photo[] | null) ?? []) : []), [f.id]);
+  const photos = useLoad(async () => (f.id ? ((must(await sb.from('place_photos').select('id,storage_path,credit,rights_confirmed,source_url,license,license_url').eq('place_id', f.id).order('sort')) as Photo[] | null) ?? []) : []), [f.id]);
   const [credit, setCredit] = useState('');
   const [rights, setRights] = useState(false);
 
@@ -193,7 +193,7 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
               <Loading s={photos} />
               {(photos.data ?? []).map((p) => (
                 <div className="item" key={p.id}>
-                  <div className="row" style={{ flexWrap: 'nowrap' }}><img className="thumb" src={publicUrl(sb, 'place-photos', p.storage_path)} alt="" /><div className="muted">{p.credit ?? 'Sans crédit'}<br />{p.rights_confirmed ? 'Droits confirmés' : 'Droits NON confirmés (photo masquée)'}</div></div>
+                  <div className="row" style={{ flexWrap: 'nowrap' }}><img className="thumb" src={publicUrl(sb, 'place-photos', p.storage_path)} alt="" /><div className="muted">{p.credit ?? 'Sans crédit'}{p.license && ` · ${p.license}`}{p.source_url && <> · <a href={p.source_url} target="_blank" rel="noreferrer">source ↗</a></>}{p.license_url && <> · <a href={p.license_url} target="_blank" rel="noreferrer">licence ↗</a></>}<br />{p.rights_confirmed ? 'Droits confirmés' : 'Droits NON confirmés (photo masquée)'}</div></div>
                   <div className="row" style={{ flex: '0 0 auto' }}><button onClick={() => void togglePhoto(p)}>{p.rights_confirmed ? 'Retirer droits' : 'Confirmer droits'}</button><button className="danger" onClick={() => void removePhoto(p)}>Supprimer</button></div>
                 </div>
               ))}

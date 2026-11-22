@@ -8,15 +8,19 @@
 
 ## 2. Vérifier
 - Tableau : catégorie, ville, adresse, GPS (lien carte), photo, sources, vérification, doublon, erreurs ; clic sur « Fiche » pour corriger.
-- **Vérifié** = source présente (CSV : colonne `source` ; OSM : recoupement Wikidata / site officiel / Wikipédia). OSM seul = **À vérifier**.
+- **Vérifié** n'est jamais automatique. Les lieux OSM (même avec Wikidata, site ou Wikipédia) sont **À vérifier** ; vous les passez à « Vérifié » dans la fiche après contrôle. CSV : « vérifié » exige une colonne `source` (https) ET une colonne `verifie_par` (nom du validateur), sinon « à vérifier ». L'import n'écrit jamais `verified` en base (`declared` au mieux).
 - Coordonnées : bornes, 0/0, pays, éloignement de la ville. Doublons : identifiant de source, nom+ville, position < 50 m, adresse (base et fichier).
 - Catégories : réutilisation des catégories existantes (nom, pluriel, synonymes) ; ambigu ou inconnue = choix manuel. Aucune catégorie n'est créée ni modifiée automatiquement (créez-la dans « Catégories »).
-- Photos : importées seulement si source + licence libre (CC0, domaine public, CC BY, CC BY-SA). NC/ND/inconnue = ignorée → « Photo à trouver ».
+- Photos : admissibles seulement avec image https, page source https, licence reconnue (CC0, domaine public, CC BY, CC BY-SA), URL de licence et auteur (sauf CC0/domaine public). NC, ND, tous droits réservés, inconnue ou incomplète = écartée (le lieu s'importe quand même). Vous voyez miniature, auteur, licence et liens. Une photo admissible reste « À examiner » et **n'est pas téléversée** tant que vous ne cliquez pas « Accepter la photo » ; « Écarter » la refuse. Seules les photos « Acceptées » sont envoyées ; le lieu s'importe dans tous les cas. Une photo importée a **toujours `rights_confirmed = false`** (invisible du public) : confirmez les droits dans « Lieux » après vérification que la photo montre bien le lieu.
 
 ## 3. Importer
-Tout est inséré en **brouillon** (`draft`), vérification `declared` ou `unverified` ; la publication reste manuelle dans « Lieux ». Une erreur sur une fiche n'arrête pas les autres ; bilan final (importés / ignorés / erreurs).
+Seules les fiches « Prêt à importer » sont cochées par défaut. Tout est inséré en **brouillon** (`draft`), vérification `declared` ou `unverified` ; la publication reste manuelle dans « Lieux ». Une erreur sur une fiche n'arrête pas les autres ; bilan final (importés / ignorés / erreurs).
 
 ## Déploiement
 1. Appliquer `supabase/migrations/0010_import_lieux.sql` (SQL Editor ou `supabase db push`).
 2. Aucune Edge Function ni variable d'environnement nouvelle : l'import utilise la clé « anon » et la session de l'administrateur. La clé `service_role` n'est jamais utilisée dans le navigateur.
 3. Reconstruire et déployer l'admin comme d'habitude (`npm run build`).
+
+## Cette correction
+Aucune nouvelle migration : `rights_confirmed` existe déjà (défaut `false`). Rien n'a été appliqué sur Supabase.
+Tester : `npm test` (aucune connexion nécessaire), puis importer 2-3 lieux sur un projet Supabase de test et contrôler dans « Lieux » que le statut est « Brouillon » et les droits photo « NON confirmés ».

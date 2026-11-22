@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { compressImage } from '../lib/image.ts';
 import { parseCsv } from '../lib/import/csv.ts';
 import { parseXlsx } from '../lib/import/xlsx.ts';
-import { canImport, defaultSelected, effectiveVerif, parseNumber, photoUsable, prepareAll, rowsFromTable, runImport, toInsert, type Cat, type Existing, type ImportRow, type PhotoCand, type Report, type Verif } from '../lib/import/model.ts';
+import { canImport, defaultSelected, licenseDuties, effectiveVerif, parseNumber, photoCheck, photoState, photoToUpload, stateBadges, prepareAll, rowsFromTable, runImport, toInsert, type Cat, type Existing, type ImportRow, type PhotoCand, type Report, type Verif } from '../lib/import/model.ts';
 import { collect, fetchCommons, KINDS, OVERPASS_LIMIT, type Kind } from '../lib/import/sources.ts';
 import { Errors, Field, check, errText, must, useApp } from '../ui.tsx';
 
@@ -74,7 +74,7 @@ export function Import() {
     const name = crypto.randomUUID(), path = `${placeId}/${name}.jpg`;
     check(await sb.storage.from('place-photos').upload(path, blob, { contentType: 'image/jpeg' }));
     check(await sb.storage.from('place-photos').upload(`${placeId}/${name}_t.jpg`, thumb, { contentType: 'image/jpeg' }));
-    check(await sb.from('place_photos').insert({ place_id: placeId, storage_path: path, credit: [ph.author, ph.license].filter(Boolean).join(' — ') || null, rights_confirmed: true, sort: 0, source_url: ph.source, author: ph.author, license: ph.license, license_url: ph.licenseUrl }));
+    check(await sb.from('place_photos').insert({ place_id: placeId, storage_path: path, credit: [ph.author, ph.license].filter(Boolean).join(' — ') || null, rights_confirmed: false, sort: 0, source_url: ph.source, author: ph.author, license: ph.license, license_url: ph.licenseUrl }));
   };
   const doImport = () => guard('Importation en cours…', async () => {
     const rep = await runImport(chosen, async (p) => {
@@ -82,8 +82,9 @@ export function Import() {
       const notes: string[] = [];
       const pr = await sb.from('price_ranges').upsert({ place_id: ins.id, basis: 'unknown', extra_fees: 0, currency: 'XAF' }, { onConflict: 'place_id' });
       if (pr.error) notes.push('Prix non initialisé : ' + pr.error.message);
-      if (p.row.photo && photoUsable(p.row)) { try { await addPhoto(ins.id, p.row.photo); } catch (e) { notes.push('Photo non ajoutée : ' + errText(e)); } }
-      else notes.push(p.row.photo ? 'Photo ignorée (licence ou source non conforme)' : 'Photo à trouver');
+      const up = photoToUpload(p.row);
+      if (up) { try { await addPhoto(ins.id, up); notes.push('Photo ajoutée, droits NON confirmés : à valider dans « Lieux »'); } catch (e) { notes.push('Photo non ajoutée : ' + errText(e)); } }
+      else notes.push(!p.row.photo ? 'Photo à trouver' : photoState(p.row) === 'review' ? 'Photo non téléversée (restée « à examiner »)' : 'Photo non téléversée (refusée ou non conforme)');
       return notes;
     });
     setReport(rep); setStep(3);
@@ -123,9 +124,10 @@ export function Import() {
             <select value={fv} onChange={(e) => setFv(e.target.value)}><option value="">Toutes vérifications</option>{Object.entries(VERIF).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
             <select value={fd} onChange={(e) => setFd(e.target.value)}><option value="">Tous les doublons</option><option value="none">Aucun doublon</option><option value="possible">Doublon possible</option><option value="sure">Doublon certain</option><option value="err">Avec erreurs</option></select>
             <button onClick={() => setSel(Object.fromEntries(prepared.map((p) => [p.row.key, defaultSelected(p)])))}>Sélection conseillée</button>
+            <button onClick={() => setSel(Object.fromEntries(prepared.map((p) => [p.row.key, canImport(p)])))}>Tout sélectionner (importables)</button>
             <button onClick={() => setSel({})}>Tout désélectionner</button>
           </div>
-          <p className="muted">{prepared.length} fiche(s) · {chosen.length} sélectionnée(s). Les fiches « À vérifier » ne sont pas cochées par défaut ; « Rejeté » et les doublons certains ne peuvent pas être importés.</p>
+          <p className="muted">{prepared.length} fiche(s) · {chosen.length} sélectionnée(s). Seules les fiches « Prêt à importer » sont cochées par défaut (aucune fiche issue d’OpenStreetMap seul n’est vérifiée automatiquement) ; « Rejeté » et les doublons certains ne peuvent pas être importés.</p>
           <div className="card hscroll">
             <table className="tbl">
               <thead><tr><th /><th>Nom</th><th>Catégorie</th><th>Ville</th><th>Adresse</th><th>GPS</th><th>Photo</th><th>Sources</th><th>Vérif.</th><th>Doublon</th><th>Erreurs</th><th /></tr></thead>
@@ -133,7 +135,7 @@ export function Import() {
                 {shown.map((p) => {
                   const r = p.row, ok = canImport(p);
                   return (
-                    <RowView key={r.key} p={p} ok={ok} checked={!!sel[r.key]} open={open === r.key} cats={cats}
+                    <RowView key={r.key} p={p} ok={ok} me={profile.email ?? profile.id} checked={!!sel[r.key]} open={open === r.key} cats={cats}
                       onCheck={(v) => setSel({ ...sel, [r.key]: v })} onOpen={() => setOpen(open === r.key ? null : r.key)} onPatch={(x) => patch(r.key, x)} />
                   );
                 })}
@@ -165,8 +167,8 @@ export function Import() {
   );
 }
 
-interface RV { p: ReturnType<typeof prepareAll>[number]; ok: boolean; checked: boolean; open: boolean; cats: Cat[]; onCheck: (v: boolean) => void; onOpen: () => void; onPatch: (x: Partial<ImportRow>) => void }
-function RowView({ p, ok, checked, open, cats, onCheck, onOpen, onPatch }: RV) {
+interface RV { me: string; p: ReturnType<typeof prepareAll>[number]; ok: boolean; checked: boolean; open: boolean; cats: Cat[]; onCheck: (v: boolean) => void; onOpen: () => void; onPatch: (x: Partial<ImportRow>) => void }
+function RowView({ me, p, ok, checked, open, cats, onCheck, onOpen, onPatch }: RV) {
   const r = p.row;
   const cat = cats.find((c) => c.id === r.categoryId)?.label_fr;
   const gps = r.lat !== null && r.lng !== null && Number.isFinite(r.lat) && Number.isFinite(r.lng);
@@ -175,11 +177,11 @@ function RowView({ p, ok, checked, open, cats, onCheck, onOpen, onPatch }: RV) {
     <>
       <tr>
         <td><input type="checkbox" style={{ width: 'auto' }} checked={checked && ok} disabled={!ok} onChange={(e) => onCheck(e.target.checked)} aria-label={`Sélectionner ${r.name}`} /></td>
-        <td><b>{r.name || '—'}</b></td>
-        <td>{cat ?? <span className="err">{r.categoryLabel || '—'} ?</span>}{p.catNote && <div className="muted">{p.catNote}</div>}</td>
+        <td><b>{r.name || '—'}</b><div>{stateBadges(p).map((x) => <span className="badge" key={x} style={{ marginRight: 4 }}>{x}</span>)}</div></td>
+        <td>{cat ? <>{cat}{p.catAuto && <div className="muted">proposée</div>}</> : <span className="err">{r.categoryLabel || '—'} ?</span>}{p.catNote && <div className="muted">{p.catNote}</div>}</td>
         <td>{r.city || '—'}</td><td>{r.address || '—'}</td>
         <td>{gps ? <a href={`https://www.openstreetmap.org/?mlat=${r.lat}&mlon=${r.lng}#map=17/${r.lat}/${r.lng}`} target="_blank" rel="noreferrer">{r.lat!.toFixed(4)}, {r.lng!.toFixed(4)} ↗</a> : '—'}</td>
-        <td>{r.photo ? (photoUsable(r) ? 'Oui (licence libre)' : 'Non conforme') : 'Photo à trouver'}</td>
+        <td>{r.photo ? <>{photoCheck(r.photo).state !== 'incomplete' || r.photo.url.startsWith('https://') ? <img className="thumb" style={{ width: 56, height: 42 }} src={r.photo.url} alt={`Photo proposée : ${r.name}`} loading="lazy" referrerPolicy="no-referrer" /> : null}<div className="muted">{{ review: 'À examiner (non utilisée)', accepted: 'Acceptée', rejected: 'Refusée' }[photoState(r)]}</div></> : 'Photo à trouver'}</td>
         <td>{r.sources.length}</td>
         <td><span className="badge">{VERIF[effectiveVerif(r)]}</span></td>
         <td>{p.dup.level === 'none' ? '—' : <span className="badge">{p.dup.level === 'sure' ? 'Certain' : 'Possible'}</span>}{p.dup.reason && <div className="muted">{p.dup.reason}</div>}</td>
@@ -191,7 +193,7 @@ function RowView({ p, ok, checked, open, cats, onCheck, onOpen, onPatch }: RV) {
           <div className="row">
             <Field label="Nom"><input defaultValue={r.name} onBlur={(e) => onPatch({ name: e.target.value })} /></Field>
             <Field label="Catégorie"><select value={r.categoryId ?? ''} onChange={(e) => onPatch({ categoryId: e.target.value ? Number(e.target.value) : null })}><option value="">—</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.label_fr}</option>)}</select></Field>
-            <Field label="Vérification"><select value={r.verif} onChange={(e) => onPatch({ verif: e.target.value as Verif })}>{Object.entries(VERIF).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+            <Field label="Vérification"><select value={r.verif} onChange={(e) => onPatch({ verif: e.target.value as Verif, verifiedBy: e.target.value === 'verified' ? me : null })}>{Object.entries(VERIF).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
           </div>
           <Field label="Description"><textarea defaultValue={r.description} onBlur={(e) => onPatch({ description: e.target.value })} /></Field>
           <div className="row">
@@ -209,7 +211,20 @@ function RowView({ p, ok, checked, open, cats, onCheck, onOpen, onPatch }: RV) {
             <Field label="Site officiel (https://…)"><input defaultValue={r.website} onBlur={(e) => onPatch({ website: e.target.value })} /></Field>
           </div>
           <p className="muted">Sources : {r.sources.length ? r.sources.map((s) => <a key={s} href={s} target="_blank" rel="noreferrer">{s} ↗ </a>) : 'aucune'}</p>
-          {r.photo && <p className="muted">Photo : <a href={r.photo.source || r.photo.url} target="_blank" rel="noreferrer">source ↗</a> · auteur : {r.photo.author ?? 'inconnu'} · licence : {r.photo.license ?? 'inconnue'}{r.photo.licenseUrl && <> (<a href={r.photo.licenseUrl} target="_blank" rel="noreferrer">texte ↗</a>)</>}</p>}
+          {r.photo && (
+            <div className="card">
+              <img className="thumb" style={{ width: 160, height: 120 }} src={r.photo.url} alt={`Photo proposée : ${r.name}`} loading="lazy" referrerPolicy="no-referrer" />
+              <p><b>{r.name}</b> — {{ review: 'À examiner (ne sera pas téléversée tant que vous ne l’acceptez pas)', accepted: 'Acceptée (sera téléversée, droits non confirmés)', rejected: 'Refusée' }[photoState(r)]}</p>
+              <p className="muted">Auteur : {r.photo.author ?? 'non renseigné'} · Licence : {r.photo.license ?? 'non renseignée'}{licenseDuties(r.photo.license) && ` (${licenseDuties(r.photo.license)})`}<br />
+                {r.photo.source ? <a href={r.photo.source} target="_blank" rel="noreferrer">Page source ↗</a> : 'Page source : absente'} · {r.photo.licenseUrl ? <a href={r.photo.licenseUrl} target="_blank" rel="noreferrer">Texte de la licence ↗</a> : 'URL de licence : absente'}</p>
+              {photoCheck(r.photo).state !== 'eligible' && <p className="err">Photo écartée : {photoCheck(r.photo).reasons.join(' ; ')}</p>}
+              <p className="muted">Une photo importée reste « droits NON confirmés » (invisible du public) tant que vous ne les confirmez pas dans « Lieux ». Cette photo n’est pas forcément celle du lieu : vérifiez-la.</p>
+              <div className="row">
+                <button disabled={photoCheck(r.photo).state !== 'eligible'} onClick={() => onPatch({ photoDecision: 'accepted' })}>Accepter la photo</button>
+                <button onClick={() => onPatch({ photoDecision: 'rejected' })}>Écarter la photo</button>
+              </div>
+            </div>
+          )}
           {p.issues.warnings.map((w) => <div className="muted" key={w}>⚠ {w}</div>)}
         </td></tr>
       )}

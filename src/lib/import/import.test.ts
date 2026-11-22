@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
 import { parseCsv } from './csv.ts';
 import { parseXlsx } from './xlsx.ts';
-import { canImport, checkCoords, defaultSelected, findDup, matchCategory, photoLicense, prepareAll, rowsFromTable, runImport, toInsert, emptyRow, type Cat, type Existing } from './model.ts';
+import { canImport, checkCoords, defaultSelected, effectiveVerif, findDup, matchCategory, photoCheck, photoState, photoToUpload, photoUsable, photoLicense, prepareAll, stateBadges, rowsFromTable, runImport, toInsert, emptyRow, type Cat, type Existing } from './model.ts';
 import { mapCommons, mapOverpass, overpassQuery } from './sources.ts';
 import { can } from '../permissions.ts';
 
 const cats: Cat[] = [{ id: 1, slug: 'musees', label_fr: 'Musées' }, { id: 2, slug: 'restaurants', label_fr: 'Restaurants' }, { id: 3, slug: 'nature', label_fr: 'Nature' }, { id: 4, slug: 'parcs', label_fr: 'Parcs' }, { id: 5, slug: 'jardins', label_fr: 'Jardins' }];
-const base = () => ({ ...emptyRow('x'), name: 'Lieu test', city: 'Brazzaville', country: 'République du Congo', categoryId: 1, lat: -4.26, lng: 15.24, sources: ['https://exemple.org'], verif: 'verified' as const });
+const base = () => ({ ...emptyRow('x'), name: 'Lieu test', city: 'Brazzaville', country: 'République du Congo', categoryId: 1, lat: -4.26, lng: 15.24, sources: ['https://exemple.org'], verif: 'verified' as const, verifiedBy: 'admin@balade.test' });
 
 test('CSV : guillemets, virgules internes, séparateur point-virgule et BOM', () => {
   assert.deepEqual(parseCsv('\uFEFFnom;ville\n"A; B";Brazzaville\n'), [['nom', 'ville'], ['A; B', 'Brazzaville']]);
@@ -54,6 +54,10 @@ test('validation : champs obligatoires et fiches incomplètes', () => {
   assert.ok(ok!.issues.warnings.includes('Photo à trouver.'));
   const [nosrc] = prepareAll([{ ...base(), sources: [] }], cats, []);
   assert.equal(defaultSelected(nosrc!), false); // « vérifié » sans source → à vérifier
+  const [novalid] = prepareAll([{ ...base(), verifiedBy: null }], cats, []);
+  assert.equal(effectiveVerif(novalid!.row), 'to_check'); // CSV « vérifié » sans validateur nommé
+  const [http] = prepareAll([{ ...base(), sources: ['http://x.org'] }], cats, []);
+  assert.equal(effectiveVerif(http!.row), 'to_check'); // source non HTTPS
 });
 
 test('coordonnées : bornes, 0/0, pays, ville, absence', () => {
@@ -91,13 +95,72 @@ test('doublons : base, identifiant de source, position, lot', () => {
   assert.ok(!canImport(ps[1]!));
 });
 
-test('licences des photos : libres acceptées, NC/ND et inconnues refusées', () => {
-  for (const l of ['CC BY-SA 4.0', 'CC BY 3.0', 'CC0', 'Public domain']) assert.equal(photoLicense(l), 'ok', l);
-  for (const l of ['CC BY-NC 4.0', 'CC BY-ND 2.0', 'Tous droits réservés']) assert.equal(photoLicense(l), 'refused', l);
+const ph = (o: Partial<{ url: string; source: string; author: string | null; license: string | null; licenseUrl: string | null }> = {}) =>
+  ({ url: 'https://upload.wikimedia.org/x.jpg', source: 'https://commons.wikimedia.org/wiki/File:x.jpg', author: 'Jean', license: 'CC BY-SA 4.0', licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0', ...o });
+
+test('licences : chaque licence est classée explicitement', () => {
+  const ok = ['CC0', 'CC0 1.0', 'Public domain', 'Domaine public', 'CC BY 4.0', 'CC BY 3.0', 'CC BY-SA 4.0', 'CC BY-SA 3.0', 'cc-by-sa-3.0-de', 'CC BY 3.0 IGO'];
+  const refused = ['CC BY-NC 4.0', 'CC BY-ND 4.0', 'CC BY-NC-SA 4.0', 'CC BY-NC-ND 4.0', 'Tous droits réservés', 'All rights reserved', 'Copyright', '© Copyright 2020', 'Fair use'];
+  const unknown = ['Licence maison', 'GFDL', 'CC', 'Free to use', 'CC BY quelquechose'];
+  for (const l of ok) assert.equal(photoLicense(l), 'ok', l);
+  for (const l of refused) assert.equal(photoLicense(l), 'refused', l);
+  for (const l of unknown) assert.equal(photoLicense(l), 'unknown', l);
   assert.equal(photoLicense(null), 'unknown');
-  const ph = { url: 'https://upload.wikimedia.org/x.jpg', source: 'https://commons.wikimedia.org/wiki/File:x.jpg', author: 'A', license: 'CC BY-NC 4.0', licenseUrl: null };
-  const [p] = prepareAll([{ ...base(), photo: ph }], cats, []);
-  assert.ok(p!.issues.warnings.some((w) => w.includes('licence')));
+  assert.equal(photoLicense(''), 'unknown');
+});
+
+test('photo admissible : toutes les métadonnées exigées', () => {
+  assert.equal(photoCheck(ph()).state, 'eligible');
+  assert.equal(photoCheck(ph({ license: 'CC0', author: null })).state, 'eligible');
+  assert.equal(photoCheck(ph({ license: 'CC BY-NC 4.0' })).state, 'refused');
+  assert.equal(photoCheck(ph({ license: 'CC BY-ND 4.0' })).state, 'refused');
+  for (const bad of [{ license: null }, { license: 'Licence maison' }, { author: null }, { author: '  ' }, { source: '' }, { licenseUrl: null }, { url: 'http://x.org/a.jpg' }, { source: 'http://commons.wikimedia.org/x' }, { url: '' }]) {
+    const c = photoCheck(ph(bad));
+    assert.equal(c.state, 'incomplete', JSON.stringify(bad));
+    assert.ok(c.reasons.length > 0);
+  }
+  assert.equal(photoCheck(null).state, 'incomplete');
+  const [p] = prepareAll([{ ...base(), photo: ph({ license: 'CC BY-NC 4.0' }) }], cats, []);
+  assert.ok(p!.issues.warnings.some((w) => w.startsWith('Photo écartée')));
+  assert.ok(stateBadges(p!).includes('Photo refusée'));
+  assert.ok(canImport(p!)); // une photo refusée ne bloque jamais l'importation du lieu
+});
+
+test('photo : seule une photo admissible ET acceptée est téléversée', async () => {
+  const mk = (d: 'review' | 'accepted' | 'rejected', o = {}) => ({ ...base(), photo: ph(o), photoDecision: d });
+  assert.equal(photoUsable(mk('review')), false);
+  assert.equal(photoToUpload(mk('review')), null);
+  assert.equal(photoUsable(mk('rejected')), false);
+  assert.equal(photoToUpload(mk('rejected')), null);
+  assert.equal(photoUsable(mk('accepted')), true);
+  assert.ok(photoToUpload(mk('accepted')));
+  assert.equal(photoUsable(mk('accepted', { license: 'CC BY-NC 4.0' })), false); // acceptée mais non admissible
+  assert.equal(photoUsable(mk('accepted', { author: null })), false);
+  assert.equal(photoToUpload({ ...base(), photo: null }), null);
+  assert.deepEqual(['review', 'accepted', 'rejected'].map((d) => photoState(mk(d as 'review'))), ['review', 'accepted', 'rejected']);
+  assert.equal(photoState(mk('accepted', { license: null })), 'rejected');
+  // Import : le lieu est créé en brouillon dans tous les cas ; la photo n'est envoyée que si acceptée.
+  const rows = [{ ...mk('review'), key: 'a', name: 'Alpha' }, { ...mk('rejected'), key: 'b', name: 'Bravo', lat: -4.3, lng: 15.3 }, { ...mk('accepted'), key: 'c', name: 'Charlie', lat: -4.4, lng: 15.4 }, { ...base(), key: 'd', name: 'Delta', lat: -4.5, lng: 15.5 }];
+  const inserted: { name: string; status: string }[] = [], uploaded: string[] = [];
+  const rep = await runImport(prepareAll(rows, cats, []), async (p) => {
+    const ins = toInsert(p.row, 'u1');
+    inserted.push({ name: ins.name, status: ins.status });
+    if (photoToUpload(p.row)) uploaded.push(ins.name);
+  });
+  assert.equal(rep.imported.length, 4);
+  assert.deepEqual(uploaded, ['Charlie']);
+  assert.ok(inserted.every((x) => x.status === 'draft'));
+});
+
+test('photo : décision manuelle et état affiché', () => {
+  const [a] = prepareAll([{ ...base(), photo: ph() }], cats, []);
+  assert.ok(stateBadges(a!).includes('Photo à examiner'));
+  assert.ok(!stateBadges(a!).includes('Photo acceptée'));
+  const [ok] = prepareAll([{ ...base(), photo: ph(), photoDecision: 'accepted' }], cats, []);
+  assert.ok(stateBadges(ok!).includes('Photo acceptée'));
+  const [r] = prepareAll([{ ...base(), photo: ph(), photoDecision: 'rejected' }], cats, []);
+  assert.ok(stateBadges(r!).includes('Photo refusée'));
+  assert.ok(canImport(r!));
 });
 
 test('sources : OSM sans invention, Commons, requête', () => {
@@ -107,13 +170,26 @@ test('sources : OSM sans invention, Commons, requête', () => {
     { type: 'node', id: 3, lat: 1, lon: 1, tags: { amenity: 'cafe' } },
   ], { country: 'Congo', city: 'Brazzaville' });
   assert.equal(rows.length, 2);
-  assert.equal(rows[0]!.verif, 'verified');
+  assert.equal(rows[0]!.verif, 'to_check'); // Wikidata présent mais non recoupé
   assert.equal(rows[0]!.website, ''); // http refusé
   assert.equal(rows[0]!.description, ''); // jamais inventée
   assert.equal(rows[1]!.verif, 'to_check'); // OSM seul : à vérifier
   assert.equal(rows[1]!.sourceRef, 'osm:way/2');
   const c = mapCommons({ query: { pages: { 1: { title: 'File:B.jpg', imageinfo: [{ thumburl: 'https://u/t.jpg', descriptionurl: 'https://c/B', extmetadata: { Artist: { value: '<a>Jean</a>' }, LicenseShortName: { value: 'CC BY-SA 4.0' } } }] } } } });
   assert.equal(c.get('File:B.jpg')!.author, 'Jean');
+  assert.equal(c.get('File:B.jpg')!.licenseUrl, null); // jamais fabriquée
+  assert.equal(photoCheck(c.get('File:B.jpg')!).state, 'incomplete'); // sans URL de licence
+  const inc = mapCommons({ query: { pages: { 1: { title: 'File:C.jpg', imageinfo: [{ extmetadata: { Artist: { value: 'Unknown author' } } }] } } } }).get('File:C.jpg')!;
+  assert.equal(inc.author, null);
+  assert.equal(inc.license, null);
+  assert.equal(inc.source, '');
+  assert.equal(photoCheck(inc).state, 'incomplete');
+  const solo = mapOverpass([{ type: 'node', id: 9, lat: -4.2, lon: 15.2, tags: { name: 'Lieu OSM seul' } }], { country: 'Congo', city: 'Brazzaville' })[0]!;
+  assert.equal(solo.verif, 'to_check');
+  const full = mapOverpass([{ type: 'node', id: 8, lat: -4.2, lon: 15.2, tags: { name: 'Tout lié', wikidata: 'Q1', website: 'https://a.org', wikipedia: 'fr:X' } }], { country: 'Congo', city: 'Brazzaville' })[0]!;
+  assert.equal(full.verif, 'to_check'); // liens présents ≠ recoupés
+  assert.equal(defaultSelected(prepareAll([full], cats, [])[0]!), false);
+  assert.equal(full.description, ''); assert.equal(full.hours, ''); assert.equal(full.phone, '');
   assert.match(overpassQuery({ relation: 5 }, 'all'), /area\(3600000005\)/);
 });
 
@@ -125,7 +201,10 @@ test('permissions : seuls admin et super_admin importent', () => {
 test('insertion : toujours brouillon, jamais publiée ; importation partielle en cas d’erreur', async () => {
   const ins = toInsert(base(), 'u1');
   assert.equal(ins.status, 'draft');
-  assert.equal(ins.verification, 'declared');
+  assert.equal(ins.verification, 'declared'); // jamais « verified » automatiquement
+  assert.equal(toInsert({ ...base(), verifiedBy: null }, 'u1').verification, 'unverified');
+  assert.equal(ins.is_demo, false);
+  assert.equal(ins.import_ref, null);
   const ps = prepareAll([{ ...base(), key: 'a', name: 'Alpha' }, { ...base(), key: 'b', name: 'Bravo', lat: -4.3, lng: 15.3 }, { ...base(), key: 'c', name: 'Charlie', lat: -4.4, lng: 15.4 }, { ...base(), key: 'd', name: 'Delta', lat: 48, lng: 2, verif: 'rejected' }], cats, []);
   const rep = await runImport(ps, async (p) => { if (p.row.name === 'Bravo') throw new Error('échec réseau'); return p.row.name === 'Alpha' ? ['photo non ajoutée'] : []; });
   assert.deepEqual(rep.imported.map((x) => x.name), ['Alpha', 'Charlie']);
@@ -133,4 +212,30 @@ test('insertion : toujours brouillon, jamais publiée ; importation partielle en
   assert.equal(rep.errors[0]!.message, 'échec réseau');
   assert.equal(rep.skipped.length, 1);
   assert.deepEqual(rep.imported[0]!.notes, ['photo non ajoutée']);
+});
+
+test('catégorie inconnue : nouvelle catégorie nécessaire, jamais affectée', () => {
+  const [p] = prepareAll([{ ...base(), categoryId: null, categoryLabel: 'Aéroport' }], cats, []);
+  assert.equal(p!.row.categoryId, null);
+  assert.match(p!.catNote ?? '', /Nouvelle catégorie nécessaire/);
+  assert.ok(stateBadges(p!).includes('Nouvelle catégorie nécessaire'));
+  assert.ok(!canImport(p!));
+  const [q] = prepareAll([{ ...base(), categoryId: null, categoryLabel: 'Musée' }], cats, []);
+  assert.equal(q!.catAuto, true);
+});
+
+test('coordonnées manquantes ou invalides : états affichés, aucune invention', () => {
+  const [m] = prepareAll([{ ...base(), lat: null, lng: null }], cats, []);
+  assert.ok(stateBadges(m!).includes('Coordonnées manquantes'));
+  assert.equal(m!.row.lat, null);
+  const [i] = prepareAll([{ ...base(), lat: 120, lng: 0.5 }], cats, []);
+  assert.ok(stateBadges(i!).includes('Coordonnées à vérifier'));
+  assert.ok(!canImport(i!));
+});
+
+test('doublon : nom très proche dans la même ville = potentiel, rien n’est fusionné', () => {
+  const ex: Existing[] = [{ id: 'a', name: 'Marché Total de Bacongo Centre', city: 'Brazzaville', address: null, lat: null, lng: null, import_ref: null }];
+  const d = findDup({ ...base(), name: 'Marché Total Bacongo', lat: null, lng: null }, ex);
+  assert.equal(d.level, 'possible');
+  assert.ok(canImport(prepareAll([{ ...base(), name: 'Marché Total Bacongo', lat: null, lng: null }], cats, ex)[0]!));
 });

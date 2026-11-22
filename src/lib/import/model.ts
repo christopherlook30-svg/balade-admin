@@ -7,13 +7,13 @@ export interface ImportRow {
   key: string; name: string; description: string; categoryLabel: string; categoryId: number | null;
   country: string; city: string; neighborhood: string; address: string; lat: number | null; lng: number | null;
   hours: string; phone: string; website: string; sources: string[]; sourceRef: string | null;
-  verif: Verif; commonsFile: string | null; photo: PhotoCand | null;
+  verif: Verif; verifiedBy: string | null; commonsFile: string | null; photo: PhotoCand | null; photoDecision: 'review' | 'accepted' | 'rejected';
 }
 export interface Cat { id: number; slug: string; label_fr: string }
 export interface Existing { id: string; name: string; city: string; address: string | null; lat: number | null; lng: number | null; import_ref: string | null }
 export interface Issues { errors: string[]; warnings: string[] }
 export interface Dup { level: 'none' | 'possible' | 'sure'; reason: string | null; ids: string[] }
-export interface Prepared { row: ImportRow; issues: Issues; dup: Dup; catNote: string | null }
+export interface Prepared { row: ImportRow; issues: Issues; dup: Dup; catNote: string | null; catAuto: boolean }
 
 export const norm = (s: string): string => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const STOP = new Set(['le', 'la', 'les', 'l', 'de', 'du', 'des', 'd', 'et', 'the']);
@@ -21,7 +21,7 @@ export const normName = (s: string): string => norm(s).split(' ').filter((w) => 
 
 export const emptyRow = (key: string): ImportRow => ({
   key, name: '', description: '', categoryLabel: '', categoryId: null, country: '', city: '', neighborhood: '', address: '', lat: null, lng: null,
-  hours: '', phone: '', website: '', sources: [], sourceRef: null, verif: 'to_check', commonsFile: null, photo: null,
+  hours: '', phone: '', website: '', sources: [], sourceRef: null, verif: 'to_check', verifiedBy: null, commonsFile: null, photo: null, photoDecision: 'review',
 });
 
 // ---------- Lecture d'un tableau (CSV / XLSX) ----------
@@ -31,7 +31,7 @@ const HEADERS: Record<string, string[]> = {
   lat: ['latitude', 'lat'], lng: ['longitude', 'lng', 'lon', 'long'], hours: ['horaires', 'hours', 'opening_hours'],
   phone: ['telephone', 'phone', 'tel', 'contact'], website: ['site', 'site_web', 'site_internet', 'website', 'url'],
   source: ['source', 'sources', 'source_url', 'url_source'], ref: ['source_ref', 'id_source', 'osm_id', 'import_ref'],
-  status: ['statut', 'status', 'verification'],
+  status: ['statut', 'status', 'verification'], verified_by: ['verifie_par', 'verified_by', 'valide_par'],
   photo: ['photo', 'photo_url'], photo_source: ['photo_source', 'source_photo'], photo_author: ['photo_auteur', 'photo_author', 'auteur_photo'],
   photo_license: ['photo_licence', 'photo_license', 'licence_photo', 'licence'], photo_license_url: ['photo_licence_url', 'photo_license_url', 'url_licence'],
 };
@@ -64,7 +64,7 @@ export function rowsFromTable(table: string[][]): ImportRow[] {
     Object.assign(row, {
       name: g('name'), description: g('description'), categoryLabel: g('category'), country: g('country'), city: g('city'), neighborhood: g('neighborhood'),
       address: g('address'), lat, lng, hours: g('hours'), phone: g('phone'), website: g('website'), sources: src ? [src] : [], sourceRef: g('ref') || null,
-      verif: parseVerif(g('status')),
+      verif: parseVerif(g('status')), verifiedBy: g('verified_by') || null,
       photo: photoUrl ? { url: photoUrl, source: g('photo_source'), author: g('photo_author') || null, license: g('photo_license') || null, licenseUrl: g('photo_license_url') || null } : null,
     });
     return row;
@@ -100,7 +100,7 @@ export function distanceM(a: [number, number], b: [number, number]): number {
 }
 export function checkCoords(lat: number | null, lng: number | null, country: string, city: string): Issues {
   const out: Issues = { errors: [], warnings: [] };
-  if (lat === null && lng === null) { out.warnings.push('Coordonnées absentes : le lieu ne sera pas localisable.'); return out; }
+  if (lat === null && lng === null) { out.warnings.push('Coordonnées manquantes : le lieu ne sera pas localisable (aucune n’est inventée).'); return out; }
   if (lat === null || lng === null || !Number.isFinite(lat) || !Number.isFinite(lng)) { out.errors.push('Coordonnées illisibles ou incomplètes (latitude ET longitude requises).'); return out; }
   if (Math.abs(lat) > 90 || Math.abs(lng) > 180) { out.errors.push('Coordonnées invalides (latitude -90 à 90, longitude -180 à 180).'); return out; }
   if (lat === 0 && lng === 0) { out.errors.push('Coordonnées 0, 0 : valeur par défaut suspecte.'); return out; }
@@ -110,17 +110,48 @@ export function checkCoords(lat: number | null, lng: number | null, country: str
     if (lat < a || lat > b || lng < c || lng > d) out.errors.push(`Coordonnées en dehors de la zone du pays « ${country} ».`);
   } else if (country) out.warnings.push(`Pays « ${country} » : cohérence des coordonnées non vérifiable automatiquement.`);
   const cc = CITIES[norm(city)];
-  if (cc && !out.errors.length && distanceM(cc, [lat, lng]) > 60000) out.warnings.push(`Coordonnées à plus de 60 km du centre de ${city} : à vérifier.`);
+  if (cc && !out.errors.length && distanceM(cc, [lat, lng]) > 60000) out.warnings.push(`Coordonnées à vérifier : plus de 60 km du centre de ${city}.`);
   return out;
 }
 
 // ---------- Licences photo ----------
+/** Reconnaissance stricte : jamais une simple recherche de « CC BY » (qui accepterait CC BY-NC / CC BY-ND). */
 export function photoLicense(license: string | null): 'ok' | 'refused' | 'unknown' {
-  const n = norm(license ?? '');
-  if (!n) return 'unknown';
-  if (/\b(nc|nd)\b|non commercial|no deriv|tous droits|all rights|copyright|fair use/.test(n)) return 'refused';
-  if (/^(cc0|pd|pdm|public domain|domaine public)\b/.test(n) || /^cc by( |$)/.test(n)) return 'ok';
+  const w = norm(license ?? '').split(' ').filter(Boolean);
+  if (w.length === 0) return 'unknown';
+  const s = w.join(' ');
+  if (w.includes('nc') || w.includes('nd') || /non commercial|noncommercial|no deriv|tous droits|all rights|copyright|fair use/.test(s)) return 'refused';
+  if (w[0] === 'cc0' || (w[0] === 'cc' && w[1] === 'zero')) return 'ok';
+  if (/^(pd|pdm|public domain|domaine public)( |$)/.test(s)) return 'ok';
+  if (w[0] === 'cc' && w[1] === 'by') {
+    let rest = w.slice(2);
+    if (rest[0] === 'sa') rest = rest.slice(1);
+    return rest.every((t) => /^\d+$/.test(t) || /^[a-z]{2}$/.test(t) || t === 'igo') ? 'ok' : 'unknown';
+  }
   return 'unknown';
+}
+/** Obligations de la licence, à afficher à l'administrateur. */
+export function licenseDuties(license: string | null): string {
+  const w = norm(license ?? '').split(' ');
+  if (w[0] === 'cc0' || w[0] === 'pd' || w[0] === 'public' || w[0] === 'domaine') return 'Aucune obligation légale (attribution conseillée)';
+  if (w[0] === 'cc' && w[1] === 'by') return w[2] === 'sa' ? 'Attribution + partage sous la même licence' : 'Attribution obligatoire';
+  return '';
+}
+const httpsUrl = (u: string | null | undefined): boolean => { if (!u) return false; try { const x = new URL(u); return x.protocol === 'https:' && x.hostname.length > 0; } catch { return false; } };
+export interface PhotoCheck { state: 'eligible' | 'refused' | 'incomplete'; reasons: string[] }
+/** Une photo n'est admissible que si image, page source, licence reconnue, URL de licence et auteur (hors CC0/domaine public) sont présents. */
+export function photoCheck(ph: PhotoCand | null): PhotoCheck {
+  if (!ph) return { state: 'incomplete', reasons: ['Photo à trouver'] };
+  const lic = photoLicense(ph.license);
+  if (lic === 'refused') return { state: 'refused', reasons: [`Licence non réutilisable : ${ph.license}`] };
+  const reasons: string[] = [];
+  if (!httpsUrl(ph.url)) reasons.push('image absente ou non HTTPS');
+  if (!httpsUrl(ph.source)) reasons.push('page source absente ou non HTTPS');
+  if (lic === 'unknown') reasons.push(ph.license ? `licence non reconnue (${ph.license})` : 'licence absente');
+  if (!httpsUrl(ph.licenseUrl)) reasons.push('URL de licence absente ou non HTTPS');
+  const free = /^(cc0|pd|pdm|public|domaine|cc zero)/.test(norm(ph.license ?? ''));
+  if (!ph.author?.trim() && !free) reasons.push('auteur absent');
+  return { state: reasons.length ? 'incomplete' : 'eligible', reasons };
 }
 
 // ---------- Catégories ----------
@@ -152,6 +183,7 @@ export function matchCategory(label: string, cats: Cat[]): CatMatch {
 }
 
 // ---------- Doublons ----------
+const jaccard = (a: string, b: string): number => { const x = new Set(a.split(' ')), y = new Set(b.split(' ')); const i = [...x].filter((t) => y.has(t)).length; return i / (x.size + y.size - i || 1); };
 export function findDup(row: ImportRow, existing: Existing[]): Dup {
   const ids: string[] = [];
   let level: Dup['level'] = 'none';
@@ -161,6 +193,7 @@ export function findDup(row: ImportRow, existing: Existing[]): Dup {
   for (const e of existing) {
     if (row.sourceRef && e.import_ref === row.sourceRef) { bump('sure', 'Même identifiant de source', e.id); continue; }
     if (nn && normName(e.name) === nn && norm(e.city) === nc) { bump('sure', 'Même nom et même ville', e.id); continue; }
+    if (nn && norm(e.city) === nc && jaccard(nn, normName(e.name)) >= 0.75) { bump('possible', 'Nom très proche dans la même ville', e.id); continue; }
     if (row.lat !== null && row.lng !== null && Number.isFinite(row.lat) && Number.isFinite(row.lng) && e.lat !== null && e.lng !== null && distanceM([row.lat, row.lng], [e.lat, e.lng]) < 50) { bump('possible', 'Même position (moins de 50 m)', e.id); continue; }
     if (na.length > 5 && e.address && norm(e.address) === na && norm(e.city) === nc) bump('possible', 'Même adresse', e.id);
   }
@@ -176,37 +209,40 @@ export function validateRow(row: ImportRow): Issues {
   const c = checkCoords(row.lat, row.lng, row.country, row.city);
   errors.push(...c.errors); warnings.push(...c.warnings);
   if (row.website && !isSafeLink(row.website)) errors.push('Le site doit commencer par https://');
-  if (row.verif === 'verified' && row.sources.length === 0) warnings.push('Marqué « vérifié » sans source : traité comme « à vérifier ».');
+  if (row.verif === 'verified' && effectiveVerif(row) !== 'verified') warnings.push('Marqué « vérifié » sans source https ou sans validateur : traité comme « à vérifier ».');
   if (!row.description.trim()) warnings.push('Description à rédiger.');
   if (row.photo) {
-    if (!/^https:\/\//i.test(row.photo.url)) warnings.push('Photo ignorée : lien non sécurisé.');
-    else if (!row.photo.source) warnings.push('Photo ignorée : source manquante.');
-    else {
-      const l = photoLicense(row.photo.license);
-      if (l === 'refused') warnings.push('Photo ignorée : licence qui n’autorise pas la réutilisation.');
-      else if (l === 'unknown') warnings.push('Photo ignorée : licence absente ou non reconnue.');
-    }
+    const pc = photoCheck(row.photo);
+    if (pc.state !== 'eligible') warnings.push(`Photo écartée : ${pc.reasons.join(' ; ')}.`);
   } else warnings.push('Photo à trouver.');
   return { errors, warnings };
 }
-export const effectiveVerif = (r: ImportRow): Verif => (r.verif === 'verified' && r.sources.length === 0 ? 'to_check' : r.verif);
-export const photoUsable = (r: ImportRow): boolean => !!r.photo && /^https:\/\//i.test(r.photo.url) && !!r.photo.source && photoLicense(r.photo.license) === 'ok';
+/** « Vérifié » exige une source https réelle ET un validateur nommé : la simple présence d'une source ne suffit jamais. */
+export const effectiveVerif = (r: ImportRow): Verif => (r.verif === 'verified' && !(r.sources.some(httpsUrl) && r.verifiedBy?.trim()) ? 'to_check' : r.verif);
+/** Une photo n'est téléversée que si elle est admissible ET explicitement acceptée par l'administrateur. */
+export const photoUsable = (r: ImportRow): boolean =>
+  photoCheck(r.photo).state === 'eligible' && r.photoDecision === 'accepted';
+/** État affiché : « review » (à examiner, non utilisable), « accepted » ou « rejected » (refusée ou non conforme). */
+export const photoState = (r: ImportRow): 'review' | 'accepted' | 'rejected' =>
+  photoCheck(r.photo).state !== 'eligible' || r.photoDecision === 'rejected' ? 'rejected' : r.photoDecision === 'accepted' ? 'accepted' : 'review';
+/** Photo à téléverser pour cette fiche, ou null (en attente, refusée, non conforme ou absente). */
+export const photoToUpload = (r: ImportRow): PhotoCand | null => (photoUsable(r) ? r.photo : null);
 
 /** Applique la correspondance de catégories (sans écraser un choix manuel), valide, détecte les doublons (base + lot). */
 export function prepareAll(rows: ImportRow[], cats: Cat[], existing: Existing[]): Prepared[] {
   const seen: Existing[] = [];
   return rows.map((r) => {
-    let catNote: string | null = null;
+    let catNote: string | null = null, catAuto = false;
     const row = { ...r };
     if (row.categoryId === null && row.categoryLabel) {
       const m = matchCategory(row.categoryLabel, cats);
-      if (m.id !== null) row.categoryId = m.id;
-      else catNote = m.kind === 'ambiguous' ? `Plusieurs catégories possibles pour « ${row.categoryLabel} » : choix manuel.` : `Aucune catégorie équivalente à « ${row.categoryLabel} » : choix manuel (ou créez-la dans Catégories).`;
+      if (m.id !== null) { row.categoryId = m.id; catAuto = true; }
+      else catNote = m.kind === 'ambiguous' ? `Plusieurs catégories possibles pour « ${row.categoryLabel} » : choix manuel.` : `Nouvelle catégorie nécessaire pour « ${row.categoryLabel} » (à créer dans Catégories ; rien n'est créé automatiquement).`;
     }
     const issues = validateRow(row);
     const dup = findDup(row, [...existing, ...seen]);
     seen.push({ id: 'lot:' + row.key, name: row.name, city: row.city, address: row.address || null, lat: row.lat, lng: row.lng, import_ref: row.sourceRef });
-    return { row, issues, dup, catNote };
+    return { row, issues, dup, catNote, catAuto };
   });
 }
 export const canImport = (p: Prepared): boolean => p.row.verif !== 'rejected' && p.issues.errors.length === 0 && p.dup.level !== 'sure';
@@ -232,4 +268,18 @@ export async function runImport(items: Prepared[], insert: (p: Prepared) => Prom
     try { const notes = (await insert(p)) ?? []; rep.imported.push({ key, name, notes }); } catch (e) { rep.errors.push({ key, name, message: e instanceof Error ? e.message : String(e) }); }
   }
   return rep;
+}
+
+/** États affichés dans la prévisualisation. */
+export function stateBadges(p: Prepared): string[] {
+  const r = p.row, b: string[] = [];
+  if (r.verif === 'rejected') b.push('Rejeté');
+  if (p.dup.level === 'sure') b.push('Doublon certain'); else if (p.dup.level === 'possible') b.push('Doublon potentiel');
+  if (r.categoryId === null) b.push(p.catNote?.startsWith('Nouvelle') ? 'Nouvelle catégorie nécessaire' : 'Catégorie à choisir');
+  if (r.lat === null || r.lng === null) b.push('Coordonnées manquantes');
+  else if (p.issues.errors.some((e) => e.startsWith('Coordonnées')) || p.issues.warnings.some((w) => w.startsWith('Coordonnées à'))) b.push('Coordonnées à vérifier');
+  if (effectiveVerif(r) === 'to_check') b.push('À vérifier');
+  if (r.photo) b.push({ review: 'Photo à examiner', accepted: 'Photo acceptée', rejected: 'Photo refusée' }[photoState(r)]);
+  if (canImport(p) && effectiveVerif(r) === 'verified' && p.dup.level === 'none') b.unshift('Prêt à importer');
+  return b;
 }

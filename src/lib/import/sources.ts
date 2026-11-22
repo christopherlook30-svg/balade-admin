@@ -49,8 +49,8 @@ export function mapOverpass(els: OsmEl[], ctx: { country: string; city: string }
       neighborhood: t['addr:suburb'] ?? t['addr:neighbourhood'] ?? t['addr:quarter'] ?? '', address: street, lat, lng, hours: t.opening_hours ?? '',
       phone: t.phone ?? t['contact:phone'] ?? '', website: https(t.website ?? t['contact:website']), sourceRef: `osm:${el.type}/${el.id}`,
       sources: [`https://www.openstreetmap.org/${el.type}/${el.id}`, ...(wiki ? [`https://www.wikidata.org/wiki/${wiki}`] : [])],
-      // OSM seul prouve l'existence mais pas l'exactitude : « vérifié » exige un recoupement (Wikidata, site officiel ou Wikipédia).
-      verif: lat !== null && (wiki || https(t.website ?? t['contact:website']) || t.wikipedia) ? 'verified' : 'to_check',
+      // Jamais « vérifié » automatiquement : une source ou un lien (OSM, Wikidata, site, Wikipédia) ne prouve pas l'exactitude. Seul un administrateur peut vérifier.
+      verif: 'to_check',
       commonsFile: t.wikimedia_commons?.startsWith('File:') ? t.wikimedia_commons : null,
     });
     out.push(r);
@@ -66,7 +66,7 @@ export function mapCommons(json: unknown): Map<string, PhotoCand> {
     const ii = p.imageinfo?.[0];
     if (!p.title || !ii) continue;
     const m = ii.extmetadata ?? {};
-    res.set(p.title, { url: ii.thumburl ?? ii.url ?? '', source: ii.descriptionurl ?? '', author: m.Artist?.value ? strip(m.Artist.value) : null, license: m.LicenseShortName?.value ? strip(m.LicenseShortName.value) : null, licenseUrl: m.LicenseUrl?.value ?? null });
+    res.set(p.title, { url: ii.thumburl ?? ii.url ?? '', source: ii.descriptionurl ?? '', author: m.Artist?.value && !/^(unknown|inconnu|anonym|not specified)/i.test(strip(m.Artist.value)) ? strip(m.Artist.value) : null, license: m.LicenseShortName?.value ? strip(m.LicenseShortName.value) : null, licenseUrl: m.LicenseUrl?.value ?? null });
   }
   return res;
 }
