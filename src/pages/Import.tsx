@@ -1,0 +1,218 @@
+import { useMemo, useState } from 'react';
+import { compressImage } from '../lib/image.ts';
+import { parseCsv } from '../lib/import/csv.ts';
+import { parseXlsx } from '../lib/import/xlsx.ts';
+import { canImport, defaultSelected, effectiveVerif, parseNumber, photoUsable, prepareAll, rowsFromTable, runImport, toInsert, type Cat, type Existing, type ImportRow, type PhotoCand, type Report, type Verif } from '../lib/import/model.ts';
+import { collect, fetchCommons, KINDS, OVERPASS_LIMIT, type Kind } from '../lib/import/sources.ts';
+import { Errors, Field, check, errText, must, useApp } from '../ui.tsx';
+
+const VERIF: Record<Verif, string> = { verified: 'Vérifié', to_check: 'À vérifier', rejected: 'Rejeté' };
+const TEMPLATE = 'nom;description;categorie;pays;ville;quartier;adresse;latitude;longitude;horaires;telephone;site;source;source_ref;statut;photo_url;photo_source;photo_auteur;photo_licence;photo_licence_url\n';
+
+export function Import() {
+  const { sb, profile } = useApp();
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [rows, setRows] = useState<ImportRow[]>([]);
+  const [cats, setCats] = useState<Cat[]>([]);
+  const [existing, setExisting] = useState<Existing[]>([]);
+  const [sel, setSel] = useState<Record<string, boolean>>({});
+  const [fv, setFv] = useState('');
+  const [fd, setFd] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+  const [busy, setBusy] = useState('');
+  const [errs, setErrs] = useState<string[]>([]);
+  const [info, setInfo] = useState('');
+  const [report, setReport] = useState<Report | null>(null);
+  const [country, setCountry] = useState('République du Congo');
+  const [city, setCity] = useState('Brazzaville');
+  const [kind, setKind] = useState<Kind>('all');
+
+  const prepared = useMemo(() => prepareAll(rows, cats, existing), [rows, cats, existing]);
+  const patch = (key: string, p: Partial<ImportRow>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)));
+
+  const load = async (list: ImportRow[]) => {
+    if (list.length === 0) throw new Error('Aucune ligne exploitable.');
+    const cs = (must(await sb.from('categories').select('id,slug,label_fr').order('sort')) as Cat[] | null) ?? [];
+    const ex: Existing[] = [];
+    for (let from = 0; ; from += 1000) {
+      const r = (must(await sb.from('places').select('id,name,city,address,lat,lng,import_ref').range(from, from + 999)) as Existing[] | null) ?? [];
+      ex.push(...r);
+      if (r.length < 1000) break;
+    }
+    setCats(cs); setExisting(ex); setRows(list); setReport(null);
+    setSel(Object.fromEntries(prepareAll(list, cs, ex).map((p) => [p.row.key, defaultSelected(p)])));
+    setStep(2);
+  };
+  const guard = async (label: string, fn: () => Promise<void>) => {
+    setBusy(label); setErrs([]); setInfo('');
+    try { await fn(); } catch (e) { const m = errText(e); setErrs([m.includes('import_ref') ? 'La migration 0010_import_lieux.sql n’est pas appliquée sur Supabase.' : m]); } finally { setBusy(''); }
+  };
+
+  const onFile = (f: File | undefined) => f && guard('Lecture du fichier…', async () => {
+    const table = /\.xlsx$/i.test(f.name) ? await parseXlsx(await f.arrayBuffer()) : parseCsv(await f.text());
+    await load(rowsFromTable(table));
+  });
+  const onCollect = () => guard('Recherche en cours (peut prendre une minute)…', async () => {
+    const { rows: found, truncated } = await collect(city.trim(), country.trim(), kind);
+    if (found.length === 0) throw new Error('Aucun lieu nommé trouvé dans cette zone avec ces critères. Ce n’est pas une preuve d’absence : OpenStreetMap peut être incomplet.');
+    const files = [...new Set(found.map((r) => r.commonsFile).filter((x): x is string => !!x))];
+    let photos = new Map<string, PhotoCand>();
+    try { photos = await fetchCommons(files); } catch { setInfo('Photos Wikimedia Commons indisponibles pour le moment : fiches chargées sans photo.'); }
+    const list = found.map((r) => ({ ...r, photo: r.commonsFile ? (photos.get(r.commonsFile) ?? null) : null }));
+    await load(list);
+    setInfo(`${list.length} lieu(x) trouvé(s) dans OpenStreetMap${truncated ? ` — résultats limités à ${OVERPASS_LIMIT} : la collecte n’est PAS exhaustive` : ' — la collecte reste non exhaustive (dépend des contributions OSM)'}.`);
+  });
+
+  const shown = prepared.filter((p) => (!fv || effectiveVerif(p.row) === fv) && (!fd || (fd === 'err' ? p.issues.errors.length > 0 : p.dup.level === fd)));
+  const chosen = prepared.filter((p) => sel[p.row.key]);
+
+  const addPhoto = async (placeId: string, ph: PhotoCand) => {
+    const resp = await fetch(ph.url);
+    if (!resp.ok) throw new Error(`téléchargement impossible (${resp.status})`);
+    const file = new File([await resp.blob()], 'photo');
+    const blob = await compressImage(file), thumb = await compressImage(file, 480, 0.7);
+    const name = crypto.randomUUID(), path = `${placeId}/${name}.jpg`;
+    check(await sb.storage.from('place-photos').upload(path, blob, { contentType: 'image/jpeg' }));
+    check(await sb.storage.from('place-photos').upload(`${placeId}/${name}_t.jpg`, thumb, { contentType: 'image/jpeg' }));
+    check(await sb.from('place_photos').insert({ place_id: placeId, storage_path: path, credit: [ph.author, ph.license].filter(Boolean).join(' — ') || null, rights_confirmed: true, sort: 0, source_url: ph.source, author: ph.author, license: ph.license, license_url: ph.licenseUrl }));
+  };
+  const doImport = () => guard('Importation en cours…', async () => {
+    const rep = await runImport(chosen, async (p) => {
+      const ins = must(await sb.from('places').insert(toInsert(p.row, profile.id)).select('id').single()) as { id: string };
+      const notes: string[] = [];
+      const pr = await sb.from('price_ranges').upsert({ place_id: ins.id, basis: 'unknown', extra_fees: 0, currency: 'XAF' }, { onConflict: 'place_id' });
+      if (pr.error) notes.push('Prix non initialisé : ' + pr.error.message);
+      if (p.row.photo && photoUsable(p.row)) { try { await addPhoto(ins.id, p.row.photo); } catch (e) { notes.push('Photo non ajoutée : ' + errText(e)); } }
+      else notes.push(p.row.photo ? 'Photo ignorée (licence ou source non conforme)' : 'Photo à trouver');
+      return notes;
+    });
+    setReport(rep); setStep(3);
+  });
+
+  return (
+    <>
+      <h1>Importation de lieux</h1>
+      <p className="muted">Étape {step}/3 · {step === 1 ? 'Préparation et collecte' : step === 2 ? 'Prévisualisation et validation' : 'Bilan'} · Les lieux importés sont toujours enregistrés en <b>brouillon</b> : rien n’est publié automatiquement.</p>
+      {busy && <p className="muted">{busy}</p>}
+      <Errors list={errs} />
+      {info && <p className="muted">{info}</p>}
+
+      {step === 1 && (
+        <>
+          <div className="card">
+            <h2 style={{ marginTop: 0 }}>Importer un fichier</h2>
+            <p className="muted">CSV ou Excel (.xlsx), première ligne = titres de colonnes (« nom » obligatoire). <a href={'data:text/csv;charset=utf-8,' + encodeURIComponent(TEMPLATE)} download="modele-import-lieux.csv">Télécharger le modèle vide</a></p>
+            <input type="file" accept=".csv,.xlsx,text/csv" disabled={!!busy} onChange={(e) => void onFile(e.target.files?.[0])} />
+          </div>
+          <div className="card">
+            <h2 style={{ marginTop: 0 }}>Collecter des lieux d’une destination</h2>
+            <div className="row">
+              <Field label="Pays"><input value={country} onChange={(e) => setCountry(e.target.value)} /></Field>
+              <Field label="Ville"><input value={city} onChange={(e) => setCity(e.target.value)} /></Field>
+              <Field label="Type"><select value={kind} onChange={(e) => setKind(e.target.value as Kind)}>{Object.entries(KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+            </div>
+            <p className="muted">Source : OpenStreetMap (existence, coordonnées), Wikidata et Wikimedia Commons (photos sous licence libre). Rien n’est inventé : un champ inconnu reste vide. Cette recherche n’est jamais exhaustive.</p>
+            <button className="primary" disabled={!!busy || !city.trim() || !country.trim()} onClick={() => void onCollect()}>Rechercher</button>
+          </div>
+        </>
+      )}
+
+      {step === 2 && (
+        <>
+          <div className="row">
+            <select value={fv} onChange={(e) => setFv(e.target.value)}><option value="">Toutes vérifications</option>{Object.entries(VERIF).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+            <select value={fd} onChange={(e) => setFd(e.target.value)}><option value="">Tous les doublons</option><option value="none">Aucun doublon</option><option value="possible">Doublon possible</option><option value="sure">Doublon certain</option><option value="err">Avec erreurs</option></select>
+            <button onClick={() => setSel(Object.fromEntries(prepared.map((p) => [p.row.key, defaultSelected(p)])))}>Sélection conseillée</button>
+            <button onClick={() => setSel({})}>Tout désélectionner</button>
+          </div>
+          <p className="muted">{prepared.length} fiche(s) · {chosen.length} sélectionnée(s). Les fiches « À vérifier » ne sont pas cochées par défaut ; « Rejeté » et les doublons certains ne peuvent pas être importés.</p>
+          <div className="card hscroll">
+            <table className="tbl">
+              <thead><tr><th /><th>Nom</th><th>Catégorie</th><th>Ville</th><th>Adresse</th><th>GPS</th><th>Photo</th><th>Sources</th><th>Vérif.</th><th>Doublon</th><th>Erreurs</th><th /></tr></thead>
+              <tbody>
+                {shown.map((p) => {
+                  const r = p.row, ok = canImport(p);
+                  return (
+                    <RowView key={r.key} p={p} ok={ok} checked={!!sel[r.key]} open={open === r.key} cats={cats}
+                      onCheck={(v) => setSel({ ...sel, [r.key]: v })} onOpen={() => setOpen(open === r.key ? null : r.key)} onPatch={(x) => patch(r.key, x)} />
+                  );
+                })}
+              </tbody>
+            </table>
+            {shown.length === 0 && <p className="muted">Aucune fiche pour ce filtre.</p>}
+          </div>
+          <div className="row">
+            <button onClick={() => setStep(1)}>← Autre source</button>
+            <button className="primary" disabled={!!busy || chosen.length === 0} onClick={() => void doImport()}>Importer {chosen.length} fiche(s) en brouillon</button>
+          </div>
+        </>
+      )}
+
+      {step === 3 && report && (
+        <>
+          <div className="card">
+            <h2 style={{ marginTop: 0 }}>Bilan</h2>
+            <p><b>{report.imported.length}</b> importé(s) · <b>{report.skipped.length}</b> ignoré(s) · <b>{report.errors.length}</b> en erreur</p>
+            {report.errors.map((x) => <p className="err" key={x.key}>• {x.name} : {x.message}</p>)}
+            {report.skipped.map((x) => <p className="muted" key={x.key}>• {x.name} ignoré : {x.reason}</p>)}
+            {report.imported.map((x) => <p className="muted" key={x.key}>• {x.name}{x.notes.length ? ' — ' + x.notes.join(' ; ') : ''}</p>)}
+          </div>
+          <p className="muted">Les lieux sont en brouillon : relisez-les dans « Lieux », complétez-les, puis publiez-les.</p>
+          <div className="row"><button onClick={() => { setStep(1); setRows([]); setReport(null); }}>Nouvelle importation</button><button className="primary" onClick={() => setStep(2)}>Retour à la liste</button></div>
+        </>
+      )}
+    </>
+  );
+}
+
+interface RV { p: ReturnType<typeof prepareAll>[number]; ok: boolean; checked: boolean; open: boolean; cats: Cat[]; onCheck: (v: boolean) => void; onOpen: () => void; onPatch: (x: Partial<ImportRow>) => void }
+function RowView({ p, ok, checked, open, cats, onCheck, onOpen, onPatch }: RV) {
+  const r = p.row;
+  const cat = cats.find((c) => c.id === r.categoryId)?.label_fr;
+  const gps = r.lat !== null && r.lng !== null && Number.isFinite(r.lat) && Number.isFinite(r.lng);
+  const num = (s: string) => parseNumber(s);
+  return (
+    <>
+      <tr>
+        <td><input type="checkbox" style={{ width: 'auto' }} checked={checked && ok} disabled={!ok} onChange={(e) => onCheck(e.target.checked)} aria-label={`Sélectionner ${r.name}`} /></td>
+        <td><b>{r.name || '—'}</b></td>
+        <td>{cat ?? <span className="err">{r.categoryLabel || '—'} ?</span>}{p.catNote && <div className="muted">{p.catNote}</div>}</td>
+        <td>{r.city || '—'}</td><td>{r.address || '—'}</td>
+        <td>{gps ? <a href={`https://www.openstreetmap.org/?mlat=${r.lat}&mlon=${r.lng}#map=17/${r.lat}/${r.lng}`} target="_blank" rel="noreferrer">{r.lat!.toFixed(4)}, {r.lng!.toFixed(4)} ↗</a> : '—'}</td>
+        <td>{r.photo ? (photoUsable(r) ? 'Oui (licence libre)' : 'Non conforme') : 'Photo à trouver'}</td>
+        <td>{r.sources.length}</td>
+        <td><span className="badge">{VERIF[effectiveVerif(r)]}</span></td>
+        <td>{p.dup.level === 'none' ? '—' : <span className="badge">{p.dup.level === 'sure' ? 'Certain' : 'Possible'}</span>}{p.dup.reason && <div className="muted">{p.dup.reason}</div>}</td>
+        <td>{p.issues.errors.map((e) => <div className="err" key={e}>• {e}</div>)}</td>
+        <td><button onClick={onOpen}>{open ? 'Fermer' : 'Fiche'}</button></td>
+      </tr>
+      {open && (
+        <tr><td colSpan={12}>
+          <div className="row">
+            <Field label="Nom"><input defaultValue={r.name} onBlur={(e) => onPatch({ name: e.target.value })} /></Field>
+            <Field label="Catégorie"><select value={r.categoryId ?? ''} onChange={(e) => onPatch({ categoryId: e.target.value ? Number(e.target.value) : null })}><option value="">—</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.label_fr}</option>)}</select></Field>
+            <Field label="Vérification"><select value={r.verif} onChange={(e) => onPatch({ verif: e.target.value as Verif })}>{Object.entries(VERIF).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+          </div>
+          <Field label="Description"><textarea defaultValue={r.description} onBlur={(e) => onPatch({ description: e.target.value })} /></Field>
+          <div className="row">
+            <Field label="Ville"><input defaultValue={r.city} onBlur={(e) => onPatch({ city: e.target.value })} /></Field>
+            <Field label="Quartier"><input defaultValue={r.neighborhood} onBlur={(e) => onPatch({ neighborhood: e.target.value })} /></Field>
+            <Field label="Adresse"><input defaultValue={r.address} onBlur={(e) => onPatch({ address: e.target.value })} /></Field>
+          </div>
+          <div className="row">
+            <Field label="Latitude"><input defaultValue={r.lat === null || Number.isNaN(r.lat) ? '' : String(r.lat)} onBlur={(e) => onPatch({ lat: num(e.target.value) })} /></Field>
+            <Field label="Longitude"><input defaultValue={r.lng === null || Number.isNaN(r.lng) ? '' : String(r.lng)} onBlur={(e) => onPatch({ lng: num(e.target.value) })} /></Field>
+            <Field label="Horaires"><input defaultValue={r.hours} onBlur={(e) => onPatch({ hours: e.target.value })} /></Field>
+          </div>
+          <div className="row">
+            <Field label="Téléphone"><input defaultValue={r.phone} onBlur={(e) => onPatch({ phone: e.target.value })} /></Field>
+            <Field label="Site officiel (https://…)"><input defaultValue={r.website} onBlur={(e) => onPatch({ website: e.target.value })} /></Field>
+          </div>
+          <p className="muted">Sources : {r.sources.length ? r.sources.map((s) => <a key={s} href={s} target="_blank" rel="noreferrer">{s} ↗ </a>) : 'aucune'}</p>
+          {r.photo && <p className="muted">Photo : <a href={r.photo.source || r.photo.url} target="_blank" rel="noreferrer">source ↗</a> · auteur : {r.photo.author ?? 'inconnu'} · licence : {r.photo.license ?? 'inconnue'}{r.photo.licenseUrl && <> (<a href={r.photo.licenseUrl} target="_blank" rel="noreferrer">texte ↗</a>)</>}</p>}
+          {p.issues.warnings.map((w) => <div className="muted" key={w}>⚠ {w}</div>)}
+        </td></tr>
+      )}
+    </>
+  );
+}

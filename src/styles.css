@@ -85,3 +85,4 @@ button:disabled{opacity:.5;cursor:default}
 .tbl td,.tbl th{padding:8px 4px;border-top:1px solid var(--line);text-align:left}
 .tbl th{border-top:0;color:var(--sub);font-size:12px;font-weight:600}
 .tbl td.r,.tbl th.r{text-align:right}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}.tbl th,.tbl td{padding:6px 8px;border-top:1px solid var(--line);text-align:left;vertical-align:top}.tbl th{color:var(--sub);font-weight:600;white-space:nowrap}.hscroll{overflow-x:auto}

@@ -14,11 +14,13 @@ import { Messages } from './pages/Messages.tsx';
 import { Ads } from './pages/Ads.tsx';
 import { Categories, Settings, Users } from './pages/Admin.tsx';
 import { Premium } from './pages/Premium.tsx';
+import { Import } from './pages/Import.tsx';
 
 interface PageDef { id: string; label: string; icon: string; need: Action; el: ComponentType; tab?: boolean }
 const PAGES: PageDef[] = [
   { id: 'queue', label: 'À traiter', icon: 'ti-inbox', need: 'dashboard.view', el: Queue, tab: true },
   { id: 'places', label: 'Lieux', icon: 'ti-map-pin', need: 'places.view', el: Places, tab: true },
+  { id: 'import', label: 'Importation', icon: 'ti-upload', need: 'places.import', el: Import },
   { id: 'ads', label: 'Annonces', icon: 'ti-speakerphone', need: 'ads.manage', el: Ads, tab: true },
   { id: 'reports', label: 'Rapports', icon: 'ti-chart-bar', need: 'dashboard.view', el: Reports, tab: true },
   { id: 'status', label: 'Statut en direct', icon: 'ti-activity', need: 'dashboard.view', el: Status },
