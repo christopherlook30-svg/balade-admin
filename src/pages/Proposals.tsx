@@ -1,0 +1,127 @@
+import { useState } from 'react';
+import { Field, Loading, check, must, useApp, useLoad, useRun } from '../ui.tsx';
+
+interface Photo { storage_path: string; rights_confirmed: boolean; sort: number | null }
+interface Prop {
+  id: string; name: string; description: string | null; city: string; neighborhood: string | null; address: string | null;
+  lat: number | null; lng: number | null; status: string; rejected_reason: string | null; created_at: string; moderated_at: string | null; proposed_by: string;
+  proposer: { display_name: string | null; email: string | null } | null;
+  categories: { label_fr: string } | null;
+  price_ranges: { basis: string; min_amount: number | null; currency: string }[] | null;
+  place_photos: Photo[] | null;
+}
+interface Dup { id: string; name: string; status: string; meters: number }
+const TABS = { pending: 'En attente', published: 'Publiées', archived: 'Refusées' } as const;
+type Tab = keyof typeof TABS;
+const when = (d: string) => new Date(d).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
+const priceText = (p: Prop) => {
+  const r = p.price_ranges?.[0];
+  if (!r || r.basis === 'unknown') return 'Non précisé';
+  if (r.basis === 'free') return 'Gratuit';
+  return `${r.min_amount ?? '?'} ${r.currency} ${r.basis === 'per_person' ? 'par personne' : 'par groupe'} (estimation du proposant)`;
+};
+
+function Detail({ p, all, onBack, reload }: { p: Prop; all: Prop[]; onBack: () => void; reload: () => void }) {
+  const { sb } = useApp();
+  const { run } = useRun();
+  const [reason, setReason] = useState('');
+  const dups = useLoad(async () => {
+    const r = await sb.rpc('place_duplicates', { p_id: p.id });
+    if (r.error) throw new Error(r.error.message);
+    return (r.data as Dup[] | null) ?? [];
+  }, [p.id]);
+  const mine = all.filter((x) => x.proposed_by === p.proposed_by);
+  const url = (path: string) => sb.storage.from('place-photos').getPublicUrl(path).data.publicUrl;
+  const photos = [...(p.place_photos ?? [])].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+  const approve = () => run(async () => { check(await sb.rpc('moderate_proposal', { p_id: p.id, p_action: 'approve', p_reason: null })); reload(); onBack(); }, 'Lieu publié');
+  const reject = () => run(async () => {
+    if (reason.trim().length < 3) throw new Error('Indiquez un motif de refus (3 caractères minimum).');
+    check(await sb.rpc('moderate_proposal', { p_id: p.id, p_action: 'reject', p_reason: reason.trim() }));
+    reload(); onBack();
+  }, 'Proposition refusée');
+  const open = p.status === 'pending' || p.status === 'archived';
+  return (
+    <>
+      <button onClick={onBack}>← Retour aux propositions</button>
+      <h1>{p.name}</h1>
+      <div className="card">
+        <p><b>Statut :</b> {p.status === 'pending' ? 'En attente' : p.status === 'published' ? 'Publié' : 'Refusé'}{p.moderated_at ? ` · traité le ${when(p.moderated_at)}` : ''}</p>
+        {p.rejected_reason && <p><b>Motif du refus :</b> {p.rejected_reason}</p>}
+        <p><b>Catégorie :</b> {p.categories?.label_fr ?? '—'}</p>
+        <p><b>Lieu :</b> {[p.address, p.neighborhood, p.city].filter(Boolean).join(', ')}</p>
+        <p><b>Prix :</b> {priceText(p)}</p>
+        <p><b>Description :</b> {p.description ?? <span className="muted">Aucune</span>}</p>
+        {p.lat !== null && p.lng !== null && (
+          <p><b>Position GPS :</b> {p.lat.toFixed(5)}, {p.lng.toFixed(5)} · <a href={`https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lng}#map=18/${p.lat}/${p.lng}`} target="_blank" rel="noreferrer">OpenStreetMap</a> · <a href={`https://www.google.com/maps?q=${p.lat},${p.lng}`} target="_blank" rel="noreferrer">Google Maps</a></p>
+        )}
+        <p className="muted">Proposé le {when(p.created_at)}</p>
+      </div>
+      <h2>Photos ({photos.length})</h2>
+      <div className="card">
+        {photos.length === 0 && <p className="muted">Aucune photo.</p>}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
+          {photos.map((ph) => (
+            <a key={ph.storage_path} href={url(ph.storage_path)} target="_blank" rel="noreferrer">
+              <img src={url(ph.storage_path.replace(/\.jpg$/i, '_t.jpg'))} alt="Photo proposée" style={{ width: '100%', borderRadius: 8, display: 'block' }} />
+            </a>
+          ))}
+        </div>
+        {photos.length > 0 && <p className="muted">Le proposant certifie être l'auteur de ces photos ou avoir le droit de les publier. L'approbation les rend publiques.</p>}
+      </div>
+      <h2>Proposant</h2>
+      <div className="card">
+        <p><b>{p.proposer?.display_name ?? '—'}</b> <span className="muted">{p.proposer?.email ?? ''}</span></p>
+        <p className="muted">{mine.length} proposition(s) · {mine.filter((x) => x.status === 'published').length} publiée(s) · {mine.filter((x) => x.status === 'archived').length} refusée(s)</p>
+      </div>
+      <h2>Doublons possibles</h2>
+      <div className="card">
+        <Loading s={dups} />
+        {(dups.data ?? []).length === 0 && <p className="muted">Aucun lieu du même nom ou à moins de 150 m.</p>}
+        {(dups.data ?? []).map((d) => <div className="item" key={d.id}><div><b>{d.name}</b> <span className="muted">{d.status} · à {d.meters} m</span></div></div>)}
+      </div>
+      {open && (
+        <div className="card">
+          <Field label="Motif du refus (visible par le proposant)"><textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="ex. Lieu déjà présent, photos floues…" /></Field>
+          <div className="row">
+            <button className="primary" onClick={() => void approve()}>Approuver et publier</button>
+            {p.status === 'pending' && <button className="danger" onClick={() => void reject()}>Refuser</button>}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function Proposals() {
+  const { sb } = useApp();
+  const list = useLoad(async () => (must(await sb.from('places').select(
+    'id,name,description,city,neighborhood,address,lat,lng,status,rejected_reason,created_at,moderated_at,proposed_by,proposer:profiles!proposed_by(display_name,email),categories(label_fr),price_ranges(basis,min_amount,currency),place_photos(storage_path,rights_confirmed,sort)',
+  ).not('proposed_by', 'is', null).order('created_at', { ascending: false }).limit(300)) as unknown as Prop[] | null) ?? [], []);
+  const [tab, setTab] = useState<Tab>('pending');
+  const [sel, setSel] = useState('');
+  const all = list.data ?? [];
+  const chosen = all.find((p) => p.id === sel);
+  if (chosen) return <Detail p={chosen} all={all} onBack={() => setSel('')} reload={list.reload} />;
+  const shown = all.filter((p) => p.status === tab);
+  return (
+    <>
+      <h1>Propositions de lieux</h1>
+      <div className="row">
+        {(Object.keys(TABS) as Tab[]).map((k) => <button key={k} className={tab === k ? 'primary' : ''} onClick={() => setTab(k)}>{TABS[k]} ({all.filter((p) => p.status === k).length})</button>)}
+      </div>
+      <Loading s={list} />
+      <div className="card">
+        {shown.length === 0 && <p className="muted">Aucune proposition ici.</p>}
+        {shown.map((p) => (
+          <div className="item" key={p.id}>
+            <div>
+              <b>{p.name}</b> <span className="muted">{p.categories?.label_fr ?? ''} · {p.city}</span>
+              <div className="muted">Proposé par {p.proposer?.display_name ?? '—'} · {when(p.created_at)} · {(p.place_photos ?? []).length} photo(s)</div>
+            </div>
+            <button onClick={() => setSel(p.id)}>Voir le détail</button>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
