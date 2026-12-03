@@ -107,3 +107,8 @@ html{overscroll-behavior-y:auto}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
+
+/* Cases à cocher : jamais pleine largeur (la règle générale des champs leur donnait 100 %) */
+input[type=checkbox],input[type=radio]{width:22px;height:22px;padding:0;flex:0 0 auto;accent-color:var(--btn)}
+/* Boutons d'une ligne de liste : à leur taille, pour laisser la place au nom */
+.item>.row>*{flex:0 0 auto}
