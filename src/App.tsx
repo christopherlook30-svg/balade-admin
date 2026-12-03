@@ -16,6 +16,9 @@ import { Categories, Settings, Users } from './pages/Admin.tsx';
 import { Premium } from './pages/Premium.tsx';
 import { Proposals } from './pages/Proposals.tsx';
 import { Import } from './pages/Import.tsx';
+import { Cities } from './pages/Cities.tsx';
+import { Promotion } from './pages/Promotion.tsx';
+import { Errors as ClientErrors } from './pages/Errors.tsx';
 
 interface PageDef { id: string; label: string; icon: string; need: Action; el: ComponentType; tab?: boolean }
 const PAGES: PageDef[] = [
@@ -31,6 +34,9 @@ const PAGES: PageDef[] = [
   { id: 'messages', label: 'Messages', icon: 'ti-message', need: 'reports.handle', el: Messages },
   { id: 'reviews', label: 'Avis', icon: 'ti-star', need: 'reviews.moderate', el: Reviews },
   { id: 'cats', label: 'Catégories', icon: 'ti-tags', need: 'categories.manage', el: Categories },
+  { id: 'cities', label: 'Villes', icon: 'ti-building-community', need: 'cities.manage', el: Cities },
+  { id: 'promo', label: 'Promotion', icon: 'ti-rocket', need: 'promo.manage', el: Promotion },
+  { id: 'errors', label: 'Erreurs de l\'app', icon: 'ti-bug', need: 'errors.view', el: ClientErrors },
   { id: 'premium', label: 'Premium', icon: 'ti-diamond', need: 'premium.manage', el: Premium },
   { id: 'users', label: 'Utilisateurs', icon: 'ti-users', need: 'users.manage', el: Users },
   { id: 'settings', label: 'Réglages', icon: 'ti-settings', need: 'settings.manage', el: Settings },

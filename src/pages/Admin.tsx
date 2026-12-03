@@ -1,14 +1,27 @@
 import { useState } from 'react';
+import { isHexColor, PIN_COLORS, PIN_ICON_LABELS, PIN_ICONS } from '../lib/pinIcons.ts';
 import { slugify } from '../lib/validate.ts';
 import type { Role } from '../lib/permissions.ts';
 import { Field, Loading, check, must, useApp, useLoad, useRun } from '../ui.tsx';
 
-interface Cat { id: number; slug: string; label_fr: string; sort: number }
+interface Cat { id: number; slug: string; label_fr: string; sort: number; color: string | null; pin_icon: string | null }
+const DEFAULT_COLOR = '#495057';
+
+/** Aperçu du repère tel qu'il apparaît sur la carte de l'app : pastille de couleur, icône blanche. */
+function PinPreview({ icon, color, size = 34 }: { icon: string | null; color: string | null; size?: number }) {
+  return (
+    <span style={{ display: 'inline-flex', width: size, height: size, borderRadius: '50%', background: color && isHexColor(color) ? color : DEFAULT_COLOR, alignItems: 'center', justifyContent: 'center', flex: '0 0 auto' }}>
+      <svg viewBox="0 0 24 24" width={size * 0.58} height={size * 0.58} fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: PIN_ICONS[icon ?? 'pin'] ?? PIN_ICONS.pin! }} />
+    </span>
+  );
+}
+
 export function Categories() {
   const { sb } = useApp();
-  const list = useLoad(async () => (must(await sb.from('categories').select('id,slug,label_fr,sort').order('sort')) as Cat[] | null) ?? [], []);
+  const list = useLoad(async () => (must(await sb.from('categories').select('id,slug,label_fr,sort,color,pin_icon').order('sort')) as Cat[] | null) ?? [], []);
   const { run } = useRun();
   const [label, setLabel] = useState('');
+  const [edit, setEdit] = useState<{ id: number; color: string; icon: string } | null>(null);
   const add = () => run(async () => {
     const slug = slugify(label);
     if (!slug) throw new Error('Nom invalide.');
@@ -20,6 +33,14 @@ export function Categories() {
     const v = window.prompt('Nouveau nom', c.label_fr);
     if (v && v.trim()) void run(async () => { check(await sb.from('categories').update({ label_fr: v.trim() }).eq('id', c.id)); list.reload(); }, 'Catégorie renommée');
   };
+  const saveStyle = () => run(async () => {
+    if (!edit) return;
+    if (!isHexColor(edit.color)) throw new Error('Couleur invalide : format #RRGGBB.');
+    if (!(edit.icon in PIN_ICONS)) throw new Error('Icône inconnue.');
+    check(await sb.from('categories').update({ color: edit.color, pin_icon: edit.icon }).eq('id', edit.id));
+    setEdit(null);
+    list.reload();
+  }, 'Style enregistré');
   const del = (c: Cat) => run(async () => { check(await sb.from('categories').delete().eq('id', c.id)); list.reload(); }, 'Catégorie supprimée');
   return (
     <>
@@ -28,10 +49,40 @@ export function Categories() {
       <Loading s={list} />
       <div className="card">
         {(list.data ?? []).map((c) => (
-          <div className="item" key={c.id}><div><b>{c.label_fr}</b> <span className="muted">({c.slug})</span></div><div className="row" style={{ flex: '0 0 auto' }}><button onClick={() => rename(c)}>Renommer</button><button className="danger" onClick={() => void del(c)}>Supprimer</button></div></div>
+          <div key={c.id}>
+            <div className="item">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><PinPreview icon={c.pin_icon} color={c.color} /><span><b>{c.label_fr}</b> <span className="muted">({c.slug})</span></span></div>
+              <div className="row" style={{ flex: '0 0 auto' }}>
+                <button onClick={() => setEdit(edit?.id === c.id ? null : { id: c.id, color: c.color ?? DEFAULT_COLOR, icon: c.pin_icon ?? 'pin' })}>Style</button>
+                <button onClick={() => rename(c)}>Renommer</button>
+                <button className="danger" onClick={() => { if (window.confirm(`Supprimer « ${c.label_fr} » ?`)) void del(c); }}>Supprimer</button>
+              </div>
+            </div>
+            {edit?.id === c.id && (
+              <div style={{ padding: '4px 0 14px', display: 'grid', gap: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}><PinPreview icon={edit.icon} color={edit.color} size={52} /><span className="muted">Aperçu du repère sur la carte</span></div>
+                <Field label="Icône">
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {Object.keys(PIN_ICONS).map((k) => (
+                      <button key={k} type="button" title={PIN_ICON_LABELS[k]} aria-label={PIN_ICON_LABELS[k]} aria-pressed={edit.icon === k} onClick={() => setEdit({ ...edit, icon: k })} style={{ padding: 4, borderRadius: 10, outline: edit.icon === k ? '2px solid var(--attn)' : 'none' }}>
+                        <PinPreview icon={k} color={edit.color} size={34} />
+                      </button>
+                    ))}
+                  </div>
+                </Field>
+                <Field label="Couleur">
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                    {PIN_COLORS.map((k) => <button key={k} type="button" aria-label={k} aria-pressed={edit.color.toLowerCase() === k.toLowerCase()} onClick={() => setEdit({ ...edit, color: k })} style={{ width: 30, height: 30, borderRadius: '50%', background: k, border: '2px solid var(--surface)', outline: edit.color.toLowerCase() === k.toLowerCase() ? '2px solid var(--attn)' : '1px solid var(--line)', padding: 0 }} />)}
+                    <input value={edit.color} onChange={(e) => setEdit({ ...edit, color: e.target.value.trim() })} maxLength={7} placeholder="#RRGGBB" style={{ width: 110 }} />
+                  </div>
+                </Field>
+                <div className="row"><button className="primary" onClick={() => void saveStyle()}>Enregistrer le style</button><button onClick={() => setEdit(null)}>Annuler</button></div>
+              </div>
+            )}
+          </div>
         ))}
       </div>
-      <p className="muted">Une catégorie utilisée par des lieux ne peut pas être supprimée.</p>
+      <p className="muted">Le style s'applique aux repères de la carte dès le prochain chargement de l'app. Une catégorie utilisée par des lieux ne peut pas être supprimée.</p>
     </>
   );
 }

@@ -3,10 +3,10 @@ import { can } from '../lib/permissions.ts';
 import { compressImage } from '../lib/image.ts';
 import { parseLatLng, validatePlace, type PlaceForm } from '../lib/validate.ts';
 import { publicUrl } from '../supabase.ts';
-import { Errors, Field, Loading, check, fmtDate, must, useApp, useLoad, useRun } from '../ui.tsx';
+import { Errors, Field, Loading, check, errText, fmtDate, must, useApp, useLoad, useRun } from '../ui.tsx';
 
 interface Cat { id: number; label_fr: string }
-interface Row { id: string; name: string; city: string; neighborhood: string | null; status: string; verification: string; is_demo: boolean }
+interface Row { id: string; name: string; city: string; neighborhood: string | null; status: string; verification: string; is_demo: boolean; deleted_at: string | null }
 interface Photo { id: string; storage_path: string; credit: string | null; rights_confirmed: boolean; source_url?: string | null; license?: string | null; license_url?: string | null }
 type Status = PlaceForm['status'];
 const STATUS: Record<string, string> = { draft: 'Brouillon', pending: 'En attente', published: 'Publié', archived: 'Archivé' };
@@ -24,14 +24,21 @@ const toForm = (f: F): PlaceForm => {
 };
 
 export function Places() {
-  const { sb, profile } = useApp();
+  const { sb, profile, toast } = useApp();
   const canWrite = can(profile.role, 'places.write');
   const canModerate = can(profile.role, 'places.moderate');
   const [editing, setEditing] = useState<F | null>(null);
   const [q, setQ] = useState('');
   const [st, setSt] = useState('');
   const cats = useLoad(async () => (must(await sb.from('categories').select('id,label_fr').order('sort')) as Cat[] | null) ?? [], []);
-  const list = useLoad(async () => (must(await sb.from('places').select('id,name,city,neighborhood,status,verification,is_demo').order('created_at', { ascending: false }).limit(300)) as Row[] | null) ?? [], []);
+  const [view, setView] = useState<'active' | 'trash'>('active');
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const list = useLoad(async () => {
+    const base = sb.from('places').select('id,name,city,neighborhood,status,verification,is_demo,deleted_at');
+    const filtered = view === 'trash' ? base.not('deleted_at', 'is', null) : base.is('deleted_at', null);
+    setSel(new Set());
+    return (must(await filtered.order('created_at', { ascending: false }).limit(300)) as Row[] | null) ?? [];
+  }, [view]);
   const { run } = useRun();
 
   const open = async (id: string | null) => {
@@ -48,6 +55,27 @@ export function Places() {
   const setStatus = (id: string, status: Status) => run(async () => { check(await sb.rpc('set_place_status', { p_id: id, p_status: status })); list.reload(); }, 'État mis à jour');
   const shown = (list.data ?? []).filter((r) => (!st || r.status === st) && (!q || (r.name + ' ' + (r.neighborhood ?? '')).toLowerCase().includes(q.toLowerCase())));
 
+  const toggleSel = (id: string) => setSel((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const allSelected = shown.length > 0 && shown.every((r) => sel.has(r.id));
+  const bulk = async (kind: 'trash' | 'restore' | 'purge') => {
+    const ids = [...sel];
+    if (ids.length === 0) return;
+    let counts = '';
+    if (kind !== 'restore') {
+      try {
+        const i = (must(await sb.rpc('places_impact', { p_ids: ids })) as { reviews: number; favorites: number; photos: number }[])[0];
+        counts = `\n\nConcernés : ${Number(i?.reviews ?? 0)} avis, ${Number(i?.favorites ?? 0)} favoris, ${Number(i?.photos ?? 0)} photos.`;
+      } catch (e) { toast(errText(e), true); return; }
+    }
+    const n = `${ids.length} lieu${ids.length > 1 ? 'x' : ''}`;
+    const ask = kind === 'trash' ? `Mettre ${n} à la corbeille ?\nIls disparaissent de l'application et pourront être restaurés.${counts}`
+      : kind === 'restore' ? `Restaurer ${n} ?\nIls reviennent en brouillon : republiez-les ensuite.`
+      : `SUPPRIMER DÉFINITIVEMENT ${n} ?\nLes avis, favoris et photos liés seront effacés. Impossible à annuler.${counts}`;
+    if (!window.confirm(ask)) return;
+    const fn = kind === 'trash' ? 'trash_places' : kind === 'restore' ? 'restore_places' : 'purge_places';
+    await run(async () => { check(await sb.rpc(fn, { p_ids: ids })); setSel(new Set()); list.reload(); }, kind === 'trash' ? 'Mis à la corbeille' : kind === 'restore' ? 'Restaurés' : 'Supprimés définitivement');
+  };
+
   if (editing) return <Editor f={editing} setF={setEditing} cats={cats.data ?? []} canWrite={canWrite} onClose={() => { setEditing(null); list.reload(); }} />;
   return (
     <>
@@ -55,17 +83,27 @@ export function Places() {
       <div className="row">
         <input placeholder="Rechercher…" value={q} onChange={(e) => setQ(e.target.value)} />
         <select value={st} onChange={(e) => setSt(e.target.value)}><option value="">Tous les états</option>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-        {can(profile.role, 'places.propose') && <button className="primary" onClick={() => void open(null)}>+ Nouveau lieu</button>}
+        {can(profile.role, 'places.propose') && view === 'active' && <button className="primary" onClick={() => void open(null)}>+ Nouveau lieu</button>}
+        {canModerate && <button onClick={() => setView(view === 'active' ? 'trash' : 'active')}>{view === 'active' ? 'Corbeille' : '← Retour aux lieux'}</button>}
       </div>
+      {canModerate && shown.length > 0 && (
+        <div className="row" style={{ alignItems: 'center' }}>
+          <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={allSelected} onChange={() => setSel(allSelected ? new Set() : new Set(shown.map((r) => r.id)))} />Tout sélectionner ({shown.length})</label>
+          {sel.size > 0 && view === 'active' && <button className="danger" onClick={() => void bulk('trash')}>Mettre à la corbeille ({sel.size})</button>}
+          {sel.size > 0 && view === 'trash' && <button className="primary" onClick={() => void bulk('restore')}>Restaurer ({sel.size})</button>}
+          {sel.size > 0 && view === 'trash' && canWrite && <button className="danger" onClick={() => void bulk('purge')}>Supprimer définitivement ({sel.size})</button>}
+        </div>
+      )}
       <Loading s={list} />
       <div className="card">
-        {shown.length === 0 && !list.loading && <p className="muted">Aucun lieu.</p>}
+        {shown.length === 0 && !list.loading && <p className="muted">{view === 'trash' ? 'La corbeille est vide.' : 'Aucun lieu.'}</p>}
         {shown.map((r) => (
           <div className="item" key={r.id}>
-            <div><b>{r.name}</b> {r.is_demo && <span className="badge">DÉMO</span>}<div className="muted">{r.neighborhood ?? '—'} · {r.city} · <span className="badge">{STATUS[r.status]}</span></div></div>
+            {canModerate && <input type="checkbox" checked={sel.has(r.id)} onChange={() => toggleSel(r.id)} aria-label={`Sélectionner ${r.name}`} style={{ flex: '0 0 auto' }} />}
+            <div style={{ flex: 1 }}><b>{r.name}</b> {r.is_demo && <span className="badge">DÉMO</span>}<div className="muted">{r.neighborhood ?? '—'} · {r.city} · <span className="badge">{STATUS[r.status]}</span></div></div>
             <div className="row" style={{ flex: '0 0 auto' }}>
-              {canModerate && r.status === 'pending' && <><button className="primary" onClick={() => void setStatus(r.id, 'published')}>Publier</button><button onClick={() => void setStatus(r.id, 'draft')}>Refuser</button></>}
-              <button onClick={() => void open(r.id)}>Ouvrir</button>
+              {canModerate && view === 'active' && r.status === 'pending' && <><button className="primary" onClick={() => void setStatus(r.id, 'published')}>Publier</button><button onClick={() => void setStatus(r.id, 'draft')}>Refuser</button></>}
+              {view === 'active' && <button onClick={() => void open(r.id)}>Ouvrir</button>}
             </div>
           </div>
         ))}

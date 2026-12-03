@@ -86,3 +86,24 @@ button:disabled{opacity:.5;cursor:default}
 .tbl th{border-top:0;color:var(--sub);font-size:12px;font-weight:600}
 .tbl td.r,.tbl th.r{text-align:right}
 .tbl{width:100%;border-collapse:collapse;font-size:13px}.tbl th,.tbl td{padding:6px 8px;border-top:1px solid var(--line);text-align:left;vertical-align:top}.tbl th{color:var(--sub);font-weight:600;white-space:nowrap}.hscroll{overflow-x:auto}
+
+/* ── Mouvement : plus c'est fréquent, moins c'est animé ───────────────────── */
+/* Fréquent (survol, clic) : 120 ms, presque invisible. */
+button,.iconbtn,.nl,.tabs button{transition:background-color .12s,color .12s,transform .12s}
+button:active:not(:disabled){transform:scale(.97)}
+/* Rare (changement de page, confirmation) : un balayage derrière un masque plutôt qu'un fondu. */
+@keyframes sweep{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+@keyframes check-pulse{0%{transform:scale(.6)}55%{transform:scale(1.25)}100%{transform:scale(1)}}
+@keyframes toast-in{from{opacity:0;transform:translateY(8px) scale(.96)}to{opacity:1;transform:none}}
+.content>h1{animation:sweep .32s cubic-bezier(.2,.7,.2,1) both}
+.toast{display:flex;align-items:center;justify-content:center;gap:10px;animation:toast-in .22s ease-out both}
+.toast:not(.bad)::before{content:"✓";flex:none;width:24px;height:24px;border-radius:50%;background:var(--ok);color:#fff;font-size:14px;line-height:24px;text-align:center;animation:check-pulse .45s ease-out .1s both}
+/* Une fenêtre qui s'ouvre grandit depuis le bas au lieu de surgir. */
+@keyframes sheet-grow{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}
+.sheet{animation:sheet-grow .22s ease-out both}
+/* Défilement : rebond naturel en bout de page plutôt qu'un blocage sec. */
+html{overscroll-behavior-y:auto}
+.sheet{overscroll-behavior:contain}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}

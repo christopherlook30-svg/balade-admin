@@ -2,7 +2,7 @@ export type Role = 'super_admin' | 'admin' | 'moderator' | 'creator' | 'user';
 export type Action =
   | 'places.view' | 'places.write' | 'places.propose' | 'places.moderate' | 'places.import'
   | 'submissions.view' | 'submissions.approve' | 'reports.handle' | 'reviews.moderate'
-  | 'ads.manage' | 'premium.manage' | 'categories.manage' | 'settings.manage' | 'users.manage' | 'dashboard.view';
+  | 'ads.manage' | 'cities.manage' | 'promo.manage' | 'errors.view' | 'premium.manage' | 'categories.manage' | 'settings.manage' | 'users.manage' | 'dashboard.view';
 
 const MATRIX: Record<Action, Role[]> = {
   'places.view': ['super_admin', 'admin', 'moderator', 'creator'],
@@ -15,6 +15,9 @@ const MATRIX: Record<Action, Role[]> = {
   'reports.handle': ['super_admin', 'admin', 'moderator'],
   'reviews.moderate': ['super_admin', 'admin', 'moderator'],
   'ads.manage': ['super_admin', 'admin'],
+  'cities.manage': ['super_admin', 'admin'],
+  'promo.manage': ['super_admin', 'admin'],
+  'errors.view': ['super_admin', 'admin'],
   'premium.manage': ['super_admin', 'admin'],
   'categories.manage': ['super_admin', 'admin'],
   'settings.manage': ['super_admin', 'admin'],
