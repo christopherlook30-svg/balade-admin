@@ -4,7 +4,9 @@ import { Field, Loading, check, must, useApp, useLoad, useRun } from '../ui.tsx'
 interface P { id: string; email: string | null; display_name: string | null; premium_until: string | null; premium_lifetime: boolean }
 interface Sale { sale_id: string; status: string; expected_amount: number; expected_currency: string; created_at: string; completed_at: string | null; profiles: { email: string | null; display_name: string | null } | null }
 interface Alert { id: number; kind: string; message: string; sale_id: string | null; created_at: string }
-interface Sync { name?: string; type?: string; status?: string; price?: number; currency?: string; days?: number; warnings?: string[] }
+interface SyncItem { plan_id?: string; label?: string; name?: string; type?: string; status?: string; price?: number; currency?: string; days?: number; warnings?: string[] }
+interface Sync extends SyncItem { products?: SyncItem[] }
+interface Plan { id: string; label: string; days: number; price: number; currency: string; active: boolean; chariow_product_id: string | null }
 
 const UNITS = { day: 'jour(s)', week: 'semaine(s)', month: 'mois', year: 'an(s)', lifetime: 'À vie' } as const;
 type Unit = keyof typeof UNITS;
@@ -29,11 +31,8 @@ function Payments() {
     if (r.error) throw new Error(r.error.message);
     return ((r.data?.value as string | undefined) ?? 'off') as Provider;
   }, []);
-  const offer = useLoad(async () => {
-    const r = await sb.rpc('premium_offer');
-    if (r.error) throw new Error(r.error.message);
-    return ((r.data as { plan_id: string; label: string; days: number; price: number; currency: string }[] | null) ?? [])[0] ?? null;
-  }, []);
+  const plans = useLoad(async () => (must(await sb.from('premium_plans').select('id,label,days,price,currency,active,chariow_product_id').order('sort')) as Plan[] | null) ?? [], []);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const sales = useLoad(async () => (must(await sb.from('chariow_sales').select('sale_id,status,expected_amount,expected_currency,created_at,completed_at,profiles(email,display_name)').order('created_at', { ascending: false }).limit(50)) as unknown as Sale[] | null) ?? [], []);
   const alerts = useLoad(async () => (must(await sb.from('chariow_alerts').select('id,kind,message,sale_id,created_at').eq('resolved', false).order('created_at', { ascending: false }).limit(30)) as Alert[] | null) ?? [], []);
   const [info, setInfo] = useState<Sync | null>(null);
@@ -46,8 +45,15 @@ function Payments() {
     const r = await sb.functions.invoke('chariow-sync');
     if (r.error) throw new Error(await fnError(r.error));
     setInfo(r.data as Sync);
-    offer.reload();
-  }, 'Prix relevé chez Chariow');
+    plans.reload();
+  }, 'Prix relevés chez Chariow');
+  const saveProduct = (p: Plan) => run(async () => {
+    const v = (drafts[p.id] ?? p.chariow_product_id ?? '').trim();
+    check(await sb.from('premium_plans').update({ chariow_product_id: v || null }).eq('id', p.id));
+    setDrafts((d) => { const n = { ...d }; delete n[p.id]; return n; });
+    plans.reload();
+  }, 'Produit Chariow enregistré');
+  const toggleActive = (p: Plan) => run(async () => { check(await sb.from('premium_plans').update({ active: !p.active }).eq('id', p.id)); plans.reload(); }, p.active ? 'Formule masquée' : 'Formule affichée');
   const resolve = (a: Alert) => run(async () => { check(await sb.from('chariow_alerts').update({ resolved: true }).eq('id', a.id)); alerts.reload(); }, 'Alerte classée');
 
   return (
@@ -61,17 +67,29 @@ function Payments() {
         <p className="muted">« Fermé » est le réglage sûr tant que Chariow n'est pas configuré. Les attributions manuelles ci-dessous marchent toujours.</p>
       </div>
 
-      <h2>Offre Chariow</h2>
+      <h2>Formules Premium</h2>
+      <Loading s={plans} />
       <div className="card">
-        {offer.data?.price ? <p><b>{offer.data.label}</b> : {offer.data.price} {offer.data.currency} pour {offer.data.days} jours (prix affiché dans l'application)</p> : <p className="muted">Offre non relevée pour le moment.</p>}
-        <p className="muted">Le prix se modifie dans Chariow : Balade le relit à chaque achat. Ce bouton le relève tout de suite et vérifie le produit.</p>
-        <button className="primary" onClick={() => void sync()}>Synchroniser avec Chariow</button>
-        {info && (
-          <div>
-            <p><b>{info.name}</b> · type {info.type} · {info.status} · {info.price} {info.currency}</p>
-            {(info.warnings ?? []).length === 0 ? <p className="muted">Aucun problème détecté.</p> : (info.warnings ?? []).map((w) => <p key={w} className="muted">⚠ {w}</p>)}
+        <p className="muted">Une formule = un produit Chariow de type Licence, publié, en paiement unique. Collez ici l'identifiant du produit de chaque formule ; le prix se modifie dans Chariow (Balade le relit à chaque achat). La formule historique peut rester sans identifiant si le secret CHARIOW_PRODUCT_ID est défini.</p>
+        {(plans.data ?? []).map((p) => (
+          <div className="item" key={p.id} style={{ alignItems: 'flex-start' }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <b>{p.label}</b> <span className="muted">· {p.days} jours · {p.price} {p.currency} · {p.id}{p.active ? '' : ' · masquée'}</span>
+              <input value={drafts[p.id] ?? p.chariow_product_id ?? ''} placeholder="Identifiant du produit Chariow" onChange={(e) => setDrafts((d) => ({ ...d, [p.id]: e.target.value }))} maxLength={80} />
+            </div>
+            <div className="row" style={{ flex: '0 0 auto' }}>
+              <button className="primary" onClick={() => void saveProduct(p)} disabled={(drafts[p.id] ?? p.chariow_product_id ?? '') === (p.chariow_product_id ?? '')}>Enregistrer</button>
+              <button onClick={() => void toggleActive(p)}>{p.active ? 'Masquer' : 'Afficher'}</button>
+            </div>
           </div>
-        )}
+        ))}
+        <button className="primary" onClick={() => void sync()}>Synchroniser avec Chariow</button>
+        {(info?.products ?? (info ? [info] : [])).map((x) => (
+          <div key={x.plan_id ?? x.name}>
+            <p><b>{x.label ?? x.name}</b>{x.name && x.label ? ` (${x.name})` : ''} · type {x.type ?? '?'} · {x.status ?? '?'} · {x.price ?? '?'} {x.currency ?? ''}</p>
+            {(x.warnings ?? []).length === 0 ? <p className="muted">Aucun problème détecté.</p> : (x.warnings ?? []).map((w) => <p key={w} className="muted">⚠ {w}</p>)}
+          </div>
+        ))}
       </div>
 
       <h2>Anomalies à examiner ({(alerts.data ?? []).length})</h2>

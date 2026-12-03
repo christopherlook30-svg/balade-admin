@@ -10,7 +10,7 @@ type DB = any;
 
 /** Relit la vente chez Chariow et n'active Premium que si tout correspond. Renvoie l'état de NOTRE vente. */
 async function settleSale(admin: DB, saleId: string): Promise<{ status: string; message?: string }> {
-  const { data: row } = await admin.from('chariow_sales').select('sale_id,status,expected_currency,failure_message').eq('sale_id', saleId).maybeSingle();
+  const { data: row } = await admin.from('chariow_sales').select('sale_id,status,expected_currency,failure_message,product_id').eq('sale_id', saleId).maybeSingle();
   if (!row) return { status: 'unknown' };
   if (row.status === 'completed' || row.status === 'mismatch') return { status: row.status };
   const r = await fetch(`${API}/sales/${encodeURIComponent(saleId)}`, { headers: { Authorization: `Bearer ${Deno.env.get('CHARIOW_API_KEY')}` } });
@@ -22,7 +22,7 @@ async function settleSale(admin: DB, saleId: string): Promise<{ status: string; 
     await admin.from('chariow_sales').update({ status: 'mismatch' }).eq('sale_id', saleId);
     return { status: 'mismatch' };
   };
-  if (s.product?.id !== Deno.env.get('CHARIOW_PRODUCT_ID')) return await flag('wrong_product', `Produit inattendu : ${s.product?.id}`);
+  if (s.product?.id !== (row.product_id || Deno.env.get('CHARIOW_PRODUCT_ID'))) return await flag('wrong_product', `Produit inattendu : ${s.product?.id}`);
   if (s.status === 'failed') {
     const msg = s.payment?.failure_error?.customer_message ?? null;
     await admin.from('chariow_sales').update({ status: 'failed', failure_message: msg }).eq('sale_id', saleId);

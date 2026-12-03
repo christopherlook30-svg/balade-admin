@@ -19,10 +19,19 @@ Deno.serve(async (req) => {
     const uid = u.user.id;
     const body = await req.json().catch(() => ({}));
 
-    const apiKey = env('CHARIOW_API_KEY'), productId = env('CHARIOW_PRODUCT_ID'), planId = env('CHARIOW_PLAN_ID', 'month');
-    if (!apiKey || !productId) { console.error('CHARIOW_API_KEY ou CHARIOW_PRODUCT_ID manquant'); return json({ error: 'Paiement indisponible pour le moment.' }, 503); }
+    const apiKey = env('CHARIOW_API_KEY');
+    if (!apiKey) { console.error('CHARIOW_API_KEY manquant'); return json({ error: 'Paiement indisponible pour le moment.' }, 503); }
     const { data: st } = await admin.from('app_settings').select('value').eq('key', 'premium_provider').maybeSingle();
     if (st?.value !== 'chariow') return json({ error: "Le paiement n'est pas ouvert pour le moment." }, 403);
+
+    // Formule choisie : son produit Chariow vient de la base ; la formule historique garde le secret CHARIOW_PRODUCT_ID.
+    // Sans « plan_id » (anciennes versions de l'application), c'est la formule historique.
+    const legacyPlan = env('CHARIOW_PLAN_ID', 'month');
+    const planId = typeof body.plan_id === 'string' && body.plan_id ? body.plan_id : legacyPlan;
+    const { data: plan } = await admin.from('premium_plans').select('id,active,chariow_product_id').eq('id', planId).maybeSingle();
+    if (!plan?.active) return json({ error: "Cette formule n'est plus disponible." }, 400);
+    const productId = plan.chariow_product_id || (planId === legacyPlan ? env('CHARIOW_PRODUCT_ID') : '');
+    if (!productId) { console.error('Aucun produit Chariow pour la formule', planId); return json({ error: 'Cette formule est indisponible pour le moment.' }, 503); }
 
     // 1) Prix réel chez Chariow, recopié dans l'offre
     const pr = await fetch(`${API}/products/${encodeURIComponent(productId)}`, { headers: { Authorization: `Bearer ${apiKey}` } });
@@ -80,7 +89,7 @@ Deno.serve(async (req) => {
       await admin.from('chariow_alerts').insert({ kind: 'checkout_mismatch', message: `Vente ${pur?.id ?? '?'} : ${amt} ${acur} au lieu de ${price} ${cur}`, sale_id: pur?.id ?? null });
       return json({ error: 'Le prix est en cours de mise à jour. Réessayez dans un instant.' }, 409);
     }
-    const ins = await admin.from('chariow_sales').insert({ sale_id: pur.id, user_id: uid, plan_id: planId, expected_amount: amt, expected_currency: acur });
+    const ins = await admin.from('chariow_sales').insert({ sale_id: pur.id, user_id: uid, plan_id: planId, product_id: productId, expected_amount: amt, expected_currency: acur });
     if (ins.error) throw ins.error; // pas de lien de paiement sans vente enregistrée
     return json({ sale_id: pur.id, url: d.payment.checkout_url, price, currency: cur });
   } catch (e) {
