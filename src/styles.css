@@ -112,3 +112,64 @@ html{overscroll-behavior-y:auto}
 input[type=checkbox],input[type=radio]{width:22px;height:22px;padding:0;flex:0 0 auto;accent-color:var(--btn)}
 /* Boutons d'une ligne de liste : à leur taille, pour laisser la place au nom */
 .item>.row>*{flex:0 0 auto}
+
+
+/* Correctifs responsive : prévenir les chevauchements sur mobile et tablette */
+html, body, #root { min-width: 0; width: 100%; }
+.shell, .content { min-width: 0; }
+.content { width: 100%; overflow-x: clip; }
+.content > *, .card, .stats, .stat, .q, .item { min-width: 0; }
+.content p, .content small, .content b, .content a, .item > div, .q .c, .stat span { overflow-wrap: anywhere; }
+
+.topbar { min-width: 0; }
+.topbar > div:first-child { min-width: 0; flex: 1 1 auto; }
+.topbar b { display: block; overflow-wrap: anywhere; }
+.topbar > div:last-child { flex: 0 0 auto; }
+
+.row, .row > * { min-width: 0; }
+.row > div { flex: 1 1 190px; }
+.row > button, .row > a { flex: 0 1 auto; max-width: 100%; }
+.row input, .row select, .row textarea { min-width: 0; }
+
+.item { flex-wrap: wrap; }
+.item > div:first-child { flex: 1 1 180px; }
+.item > .row { flex: 0 1 auto; max-width: 100%; }
+.item > .row button { white-space: normal; }
+
+.tbl { display: block; max-width: 100%; overflow-x: auto; }
+.tbl th, .tbl td { overflow-wrap: anywhere; }
+.hscroll { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+
+.tabs, .sheetbg, .sheet { min-width: 0; }
+.tabs button { min-width: 0; overflow-wrap: anywhere; }
+.tabs button i { flex: 0 0 auto; }
+.sheet { max-height: min(80vh, 720px); overflow-y: auto; }
+.sheet .nl { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+
+@media (max-width: 599px) {
+  h1 { font-size: 21px; line-height: 1.25; }
+  .content { padding: 14px 12px calc(112px + env(safe-area-inset-bottom)); }
+  .card { padding: 12px; }
+  .row { gap: 8px; }
+  .row > div { flex: 1 1 100%; }
+  .row > button, .row > a { flex: 0 1 auto; }
+  .sechead { align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat b { font-size: 23px; }
+  .tabs { padding-left: 2px; padding-right: 2px; }
+  .tabs button { font-size: 10px; padding-left: 1px; padding-right: 1px; }
+  .tabs button i { font-size: 20px; }
+  .toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
+}
+@media (min-width: 600px) and (max-width: 899px) {
+  .content { max-width: 100%; padding-left: 20px; padding-right: 20px; }
+}
+@media (min-width: 900px) {
+  .side { min-height: 100vh; overflow-y: auto; overscroll-behavior: contain; }
+  .side .nl { flex: 0 0 auto; }
+  .content { overflow-x: clip; }
+}
+@media (max-width: 899px) {
+  .tabs { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+  .content { scroll-margin-bottom: 100px; }
+}
