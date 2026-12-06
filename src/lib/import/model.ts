@@ -143,15 +143,18 @@ export interface PhotoCheck { state: 'eligible' | 'refused' | 'incomplete'; reas
 export function photoCheck(ph: PhotoCand | null): PhotoCheck {
   if (!ph) return { state: 'incomplete', reasons: ['Photo à trouver'] };
   const lic = photoLicense(ph.license);
-  if (lic === 'refused' && !ph.permissionConfirmed) return { state: 'refused', reasons: [`Licence non réutilisable : ${ph.license}`] };
+  const permission = ph.permissionConfirmed === true && (ph.permissionNote?.trim().length ?? 0) >= 10;
   const reasons: string[] = [];
   if (!httpsUrl(ph.url)) reasons.push('image absente ou non HTTPS');
   if (!httpsUrl(ph.source)) reasons.push('page source absente ou non HTTPS');
-  const permission = ph.permissionConfirmed === true && (ph.permissionNote?.trim().length ?? 0) >= 10;
+  // Une autorisation explicite du titulaire (avec référence) permet l'usage même
+  // si la licence publique est inconnue ou restrictive. Elle ne dispense jamais
+  // de conserver l'URL de la photo et sa page source.
+  if (lic === 'refused' && !permission) return { state: 'refused', reasons: [`Licence non réutilisable : ${ph.license}`, 'ou fournir une autorisation écrite du titulaire des droits'] };
   if (lic === 'unknown' && !permission) reasons.push(ph.license ? `licence non reconnue (${ph.license})` : 'licence absente');
   if (!permission && !httpsUrl(ph.licenseUrl)) reasons.push('URL de licence absente ou non HTTPS');
   const free = /^(cc0|pd|pdm|public|domaine|cc zero)/.test(norm(ph.license ?? ''));
-  if (!ph.author?.trim() && !free) reasons.push('auteur absent');
+  if (!permission && !ph.author?.trim() && !free) reasons.push('auteur absent');
   if (ph.permissionConfirmed && !permission) reasons.push('préciser la référence de l’autorisation (10 caractères minimum)');
   return { state: reasons.length ? 'incomplete' : 'eligible', reasons };
 }
