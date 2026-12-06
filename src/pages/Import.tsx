@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { compressImage } from '../lib/image.ts';
 import { parseCsv } from '../lib/import/csv.ts';
 import { parseXlsx } from '../lib/import/xlsx.ts';
 import { canImport, defaultSelected, licenseDuties, effectiveVerif, parseNumber, photoCheck, photoState, photoToUpload, stateBadges, prepareAll, rowsFromTable, runImport, toInsert, type Cat, type Existing, type ImportRow, type PhotoCand, type Report, type Verif } from '../lib/import/model.ts';
@@ -67,14 +66,20 @@ export function Import() {
   const chosen = prepared.filter((p) => sel[p.row.key]);
 
   const addPhoto = async (placeId: string, ph: PhotoCand) => {
-    const resp = await fetch(ph.url);
-    if (!resp.ok) throw new Error(`téléchargement impossible (${resp.status})`);
-    const file = new File([await resp.blob()], 'photo');
-    const blob = await compressImage(file), thumb = await compressImage(file, 480, 0.7);
-    const name = crypto.randomUUID(), path = `${placeId}/${name}.jpg`;
-    check(await sb.storage.from('place-photos').upload(path, blob, { contentType: 'image/jpeg' }));
-    check(await sb.storage.from('place-photos').upload(`${placeId}/${name}_t.jpg`, thumb, { contentType: 'image/jpeg' }));
-    check(await sb.from('place_photos').insert({ place_id: placeId, storage_path: path, credit: [ph.author, ph.license].filter(Boolean).join(' — ') || null, rights_confirmed: false, sort: 0, source_url: ph.source, author: ph.author, license: ph.license, license_url: ph.licenseUrl }));
+    // Le téléchargement distant et l'enregistrement sont réalisés côté serveur :
+    // cela évite les blocages CORS des hébergeurs d'images dans le navigateur.
+    const { data, error } = await sb.functions.invoke('import-place-photo', {
+      body: {
+        placeId,
+        imageUrl: ph.url,
+        sourceUrl: ph.source,
+        author: ph.author,
+        license: ph.license,
+        licenseUrl: ph.licenseUrl,
+      },
+    });
+    if (error) throw new Error(`Transfert photo impossible : ${error.message}. Vérifiez que la fonction Supabase « import-place-photo » est déployée.`);
+    if (!data?.ok || !data?.storagePath) throw new Error(data?.error || 'Le serveur n’a pas confirmé l’enregistrement de la photo.');
   };
   const doImport = () => guard('Importation en cours…', async () => {
     const rep = await runImport(chosen, async (p) => {
