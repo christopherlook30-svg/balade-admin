@@ -3,7 +3,7 @@ import { parseCsv } from '../lib/import/csv.ts';
 import { parseXlsx } from '../lib/import/xlsx.ts';
 import { canImport, defaultSelected, licenseDuties, effectiveVerif, parseNumber, photoCheck, photoState, photoToUpload, stateBadges, prepareAll, rowsFromTable, runImport, toInsert, type Cat, type Existing, type ImportRow, type PhotoCand, type Report, type Verif } from '../lib/import/model.ts';
 import { collect, fetchCommons, searchCommons, KINDS, OVERPASS_LIMIT, type Kind } from '../lib/import/sources.ts';
-import { Errors, Field, check, errText, must, useApp } from '../ui.tsx';
+import { Errors, Field, errText, must, useApp } from '../ui.tsx';
 
 const VERIF: Record<Verif, string> = { verified: 'Vérifié', to_check: 'À vérifier', rejected: 'Rejeté' };
 const TEMPLATE = 'nom;description;categorie;pays;ville;quartier;adresse;latitude;longitude;horaires;telephone;site;source;source_ref;statut;photo_url;photo_source;photo_auteur;photo_licence;photo_licence_url\n';
