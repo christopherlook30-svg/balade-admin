@@ -70,10 +70,27 @@ Deno.serve(async (req) => {
   const extByMime: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
   const ext = extByMime[mime];
   if (!ext) return json(415, { ok: false, error: "Format refusé : seuls JPEG, PNG et WebP sont acceptés." });
+  const maxBytes = 12 * 1024 * 1024;
   const declared = Number(response.headers.get("content-length") ?? 0);
-  if (declared > 12 * 1024 * 1024) return json(413, { ok: false, error: "Photo trop lourde (12 Mo maximum)." });
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength === 0 || bytes.byteLength > 12 * 1024 * 1024) return json(413, { ok: false, error: "Photo vide ou supérieure à 12 Mo." });
+  if (declared > maxBytes) return json(413, { ok: false, error: "Photo trop lourde (12 Mo maximum)." });
+  if (!response.body) return json(502, { ok: false, error: "L’hébergeur n’a renvoyé aucun fichier." });
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      return json(413, { ok: false, error: "Photo supérieure à 12 Mo." });
+    }
+    chunks.push(value);
+  }
+  if (total === 0) return json(502, { ok: false, error: "Photo vide." });
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
 
   const path = `${body.placeId}/${crypto.randomUUID()}.${ext}`;
   const { error: uploadError } = await admin.storage.from("place-photos").upload(path, bytes, { contentType: mime, upsert: false });
