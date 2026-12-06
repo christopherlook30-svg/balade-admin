@@ -2,7 +2,7 @@
 import { isSafeLink } from '../validate.ts';
 
 export type Verif = 'verified' | 'to_check' | 'rejected';
-export interface PhotoCand { url: string; source: string; author: string | null; license: string | null; licenseUrl: string | null }
+export interface PhotoCand { url: string; source: string; author: string | null; license: string | null; licenseUrl: string | null; permissionConfirmed?: boolean; permissionNote?: string | null }
 export interface ImportRow {
   key: string; name: string; description: string; categoryLabel: string; categoryId: number | null;
   country: string; city: string; neighborhood: string; address: string; lat: number | null; lng: number | null;
@@ -33,7 +33,7 @@ const HEADERS: Record<string, string[]> = {
   source: ['source', 'sources', 'source_url', 'url_source'], ref: ['source_ref', 'id_source', 'osm_id', 'import_ref'],
   status: ['statut', 'status', 'verification'], verified_by: ['verifie_par', 'verified_by', 'valide_par'],
   photo: ['photo', 'photo_url'], photo_source: ['photo_source', 'source_photo'], photo_author: ['photo_auteur', 'photo_author', 'auteur_photo'],
-  photo_license: ['photo_licence', 'photo_license', 'licence_photo', 'licence'], photo_license_url: ['photo_licence_url', 'photo_license_url', 'url_licence'],
+  photo_license: ['photo_licence', 'photo_license', 'licence_photo', 'licence'], photo_license_url: ['photo_licence_url', 'photo_license_url', 'url_licence'], photo_permission: ['photo_autorisation', 'photo_permission', 'autorisation_photo'], photo_permission_note: ['photo_autorisation_note', 'photo_permission_note', 'preuve_autorisation'],
 };
 const hkey = (h: string) => norm(h).replace(/ /g, '_');
 
@@ -65,7 +65,7 @@ export function rowsFromTable(table: string[][]): ImportRow[] {
       name: g('name'), description: g('description'), categoryLabel: g('category'), country: g('country'), city: g('city'), neighborhood: g('neighborhood'),
       address: g('address'), lat, lng, hours: g('hours'), phone: g('phone'), website: g('website'), sources: src ? [src] : [], sourceRef: g('ref') || null,
       verif: parseVerif(g('status')), verifiedBy: g('verified_by') || null,
-      photo: photoUrl ? { url: photoUrl, source: g('photo_source'), author: g('photo_author') || null, license: g('photo_license') || null, licenseUrl: g('photo_license_url') || null } : null,
+      photo: photoUrl ? { url: photoUrl, source: g('photo_source'), author: g('photo_author') || null, license: g('photo_license') || null, licenseUrl: g('photo_license_url') || null, permissionConfirmed: /^(oui|yes|true|1)$/i.test(g('photo_permission')), permissionNote: g('photo_permission_note') || null } : null,
     });
     return row;
   }).filter((r) => r.name !== '' || r.city !== '' || r.address !== '');
@@ -143,14 +143,16 @@ export interface PhotoCheck { state: 'eligible' | 'refused' | 'incomplete'; reas
 export function photoCheck(ph: PhotoCand | null): PhotoCheck {
   if (!ph) return { state: 'incomplete', reasons: ['Photo à trouver'] };
   const lic = photoLicense(ph.license);
-  if (lic === 'refused') return { state: 'refused', reasons: [`Licence non réutilisable : ${ph.license}`] };
+  if (lic === 'refused' && !ph.permissionConfirmed) return { state: 'refused', reasons: [`Licence non réutilisable : ${ph.license}`] };
   const reasons: string[] = [];
   if (!httpsUrl(ph.url)) reasons.push('image absente ou non HTTPS');
   if (!httpsUrl(ph.source)) reasons.push('page source absente ou non HTTPS');
-  if (lic === 'unknown') reasons.push(ph.license ? `licence non reconnue (${ph.license})` : 'licence absente');
-  if (!httpsUrl(ph.licenseUrl)) reasons.push('URL de licence absente ou non HTTPS');
+  const permission = ph.permissionConfirmed === true && (ph.permissionNote?.trim().length ?? 0) >= 10;
+  if (lic === 'unknown' && !permission) reasons.push(ph.license ? `licence non reconnue (${ph.license})` : 'licence absente');
+  if (!permission && !httpsUrl(ph.licenseUrl)) reasons.push('URL de licence absente ou non HTTPS');
   const free = /^(cc0|pd|pdm|public|domaine|cc zero)/.test(norm(ph.license ?? ''));
   if (!ph.author?.trim() && !free) reasons.push('auteur absent');
+  if (ph.permissionConfirmed && !permission) reasons.push('préciser la référence de l’autorisation (10 caractères minimum)');
   return { state: reasons.length ? 'incomplete' : 'eligible', reasons };
 }
 
