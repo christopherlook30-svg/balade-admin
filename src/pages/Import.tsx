@@ -6,7 +6,7 @@ import { collect, fetchCommons, searchCommons, KINDS, OVERPASS_LIMIT, type Kind 
 import { Errors, Field, errText, must, useApp } from '../ui.tsx';
 
 const VERIF: Record<Verif, string> = { verified: 'Vérifié', to_check: 'À vérifier', rejected: 'Rejeté' };
-const TEMPLATE = 'nom;description;categorie;pays;ville;quartier;adresse;latitude;longitude;horaires;telephone;site;source;source_ref;statut;photo_url;photo_source;photo_auteur;photo_licence;photo_licence_url\n';
+const TEMPLATE = 'nom;description;categorie;pays;ville;quartier;adresse;latitude;longitude;horaires;telephone;site;source;source_ref;statut;photo_url;photo_source;photo_auteur;photo_licence;photo_licence_url;photo_autorisation;photo_autorisation_note\n';
 
 export function Import() {
   const { sb, profile } = useApp();
@@ -88,6 +88,8 @@ export function Import() {
         author: ph.author,
         license: ph.license,
         licenseUrl: ph.licenseUrl,
+        permissionConfirmed: ph.permissionConfirmed === true,
+        permissionNote: ph.permissionNote ?? null,
       },
     });
     if (error) throw new Error(`Transfert photo impossible : ${error.message}. Vérifiez que la fonction Supabase « import-place-photo » est déployée.`);
@@ -235,7 +237,9 @@ function RowView({ me, p, ok, checked, open, cats, onCheck, onOpen, onPatch }: R
               <p className="muted">Auteur : {r.photo.author ?? 'non renseigné'} · Licence : {r.photo.license ?? 'non renseignée'}{licenseDuties(r.photo.license) && ` (${licenseDuties(r.photo.license)})`}<br />
                 {r.photo.source ? <a href={r.photo.source} target="_blank" rel="noreferrer">Page source ↗</a> : 'Page source : absente'} · {r.photo.licenseUrl ? <a href={r.photo.licenseUrl} target="_blank" rel="noreferrer">Texte de la licence ↗</a> : 'URL de licence : absente'}</p>
               {photoCheck(r.photo).state !== 'eligible' && <p className="err">Photo écartée : {photoCheck(r.photo).reasons.join(' ; ')}</p>}
-              <p className="muted">Une photo importée reste « droits NON confirmés » (invisible du public) tant que vous ne les confirmez pas dans « Lieux ». Cette photo n’est pas forcément celle du lieu : vérifiez-la.</p>
+              <p className="muted">Une photo importée reste invisible du public tant que ses droits ne sont pas confirmés dans « Lieux ». Si la photo vient du site officiel, cochez cette case uniquement après avoir obtenu l’autorisation du titulaire des droits et indiquez la référence (ex. e-mail, message ou accord écrit). Cette attestation est enregistrée avec votre compte administrateur.</p>
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '10px 0' }}><input type="checkbox" style={{ width: 'auto' }} checked={r.photo.permissionConfirmed === true} onChange={(e) => onPatch({ photo: { ...r.photo!, permissionConfirmed: e.target.checked, permissionNote: r.photo?.permissionNote ?? null } })} /> Autorisation du titulaire des droits obtenue</label>
+              <Field label="Référence de l’autorisation (obligatoire, 10 caractères minimum)"><input defaultValue={r.photo.permissionNote ?? ''} onBlur={(e) => onPatch({ photo: { ...r.photo!, permissionNote: e.target.value } })} placeholder="Ex. accord reçu par e-mail le 06/12/2026" /></Field>
               <div className="row">
                 <button disabled={photoCheck(r.photo).state !== 'eligible'} onClick={() => onPatch({ photoDecision: 'accepted' })}>Accepter la photo</button>
                 <button onClick={() => onPatch({ photoDecision: 'rejected' })}>Écarter la photo</button>
