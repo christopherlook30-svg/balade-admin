@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { Field, Loading, check, must, useApp, useLoad, useRun } from '../ui.tsx';
 
 interface Photo { storage_path: string; rights_confirmed: boolean; sort: number | null }
+interface History { id: string; action: 'approved' | 'rejected' | 'changes_requested'; reason: string | null; created_at: string; actor_id: string | null }
 interface Prop {
   id: string; name: string; description: string | null; city: string; neighborhood: string | null; address: string | null;
-  lat: number | null; lng: number | null; status: string; rejected_reason: string | null; created_at: string; moderated_at: string | null; proposed_by: string;
+  lat: number | null; lng: number | null; status: string; rejected_reason: string | null; needs_review: boolean; created_at: string; moderated_at: string | null; proposed_by: string;
   proposer: { display_name: string | null; email: string | null } | null;
   categories: { label_fr: string } | null;
   price_ranges: { basis: string; min_amount: number | null; currency: string }[] | null;
@@ -25,6 +26,7 @@ function Detail({ p, all, onBack, reload }: { p: Prop; all: Prop[]; onBack: () =
   const { sb } = useApp();
   const { run } = useRun();
   const [reason, setReason] = useState('');
+  const history = useLoad(async () => (must(await sb.from('place_moderation_history').select('id,action,reason,created_at,actor_id').eq('place_id', p.id).order('created_at', { ascending: false })) as History[] | null) ?? [], [p.id]);
   const dups = useLoad(async () => {
     const r = await sb.rpc('place_duplicates', { p_id: p.id });
     if (r.error) throw new Error(r.error.message);
@@ -34,6 +36,11 @@ function Detail({ p, all, onBack, reload }: { p: Prop; all: Prop[]; onBack: () =
   const url = (path: string) => sb.storage.from('place-photos').getPublicUrl(path).data.publicUrl;
   const photos = [...(p.place_photos ?? [])].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
   const approve = () => run(async () => { check(await sb.rpc('moderate_proposal', { p_id: p.id, p_action: 'approve', p_reason: null })); reload(); onBack(); }, 'Lieu publié');
+  const requestChanges = () => run(async () => {
+    if (reason.trim().length < 3) throw new Error('Précisez les corrections attendues (3 caractères minimum).');
+    check(await sb.rpc('moderate_proposal', { p_id: p.id, p_action: 'request_changes', p_reason: reason.trim() }));
+    reload(); onBack();
+  }, 'Demande de correction enregistrée');
   const reject = () => run(async () => {
     if (reason.trim().length < 3) throw new Error('Indiquez un motif de refus (3 caractères minimum).');
     check(await sb.rpc('moderate_proposal', { p_id: p.id, p_action: 'reject', p_reason: reason.trim() }));
@@ -45,7 +52,7 @@ function Detail({ p, all, onBack, reload }: { p: Prop; all: Prop[]; onBack: () =
       <button onClick={onBack}>← Retour aux propositions</button>
       <h1>{p.name}</h1>
       <div className="card">
-        <p><b>Statut :</b> {p.status === 'pending' ? 'En attente' : p.status === 'published' ? 'Publié' : 'Refusé'}{p.moderated_at ? ` · traité le ${when(p.moderated_at)}` : ''}</p>
+        <p><b>Statut :</b> {p.status === 'pending' ? (p.needs_review ? 'Correction demandée' : 'En attente') : p.status === 'published' ? 'Publié' : 'Refusé'}{p.moderated_at ? ` · traité le ${when(p.moderated_at)}` : ''}</p>
         {p.rejected_reason && <p><b>Motif du refus :</b> {p.rejected_reason}</p>}
         <p><b>Catégorie :</b> {p.categories?.label_fr ?? '—'}</p>
         <p><b>Lieu :</b> {[p.address, p.neighborhood, p.city].filter(Boolean).join(', ')}</p>
@@ -73,6 +80,12 @@ function Detail({ p, all, onBack, reload }: { p: Prop; all: Prop[]; onBack: () =
         <p><b>{p.proposer?.display_name ?? '—'}</b> <span className="muted">{p.proposer?.email ?? ''}</span></p>
         <p className="muted">{mine.length} proposition(s) · {mine.filter((x) => x.status === 'published').length} publiée(s) · {mine.filter((x) => x.status === 'archived').length} refusée(s)</p>
       </div>
+      <h2>Historique de modération</h2>
+      <div className="card">
+        <Loading s={history} />
+        {(history.data ?? []).length === 0 && <p className="muted">Aucune décision enregistrée.</p>}
+        {(history.data ?? []).map((h) => <div className="item" key={h.id}><div><b>{h.action === 'approved' ? 'Proposition approuvée' : h.action === 'rejected' ? 'Proposition refusée' : 'Correction demandée'}</b><div className="muted">{when(h.created_at)}{h.reason ? ` · ${h.reason}` : ''}</div></div></div>)}
+      </div>
       <h2>Doublons possibles</h2>
       <div className="card">
         <Loading s={dups} />
@@ -81,10 +94,10 @@ function Detail({ p, all, onBack, reload }: { p: Prop; all: Prop[]; onBack: () =
       </div>
       {open && (
         <div className="card">
-          <Field label="Motif du refus (visible par le proposant)"><textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="ex. Lieu déjà présent, photos floues…" /></Field>
+          <Field label="Motif du refus ou corrections attendues (visible dans le dossier)"><textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="ex. Lieu déjà présent, photos floues…" /></Field>
           <div className="row">
             <button className="primary" onClick={() => void approve()}>Approuver et publier</button>
-            {p.status === 'pending' && <button className="danger" onClick={() => void reject()}>Refuser</button>}
+            {p.status === 'pending' && <><button onClick={() => void requestChanges()}>Demander une correction</button><button className="danger" onClick={() => void reject()}>Refuser</button></>}
           </div>
         </div>
       )}
@@ -98,7 +111,7 @@ export function Proposals() {
     const rows: Prop[] = [];
     for (let offset = 0; ; offset += 300) {
       const page = (must(await sb.from('places').select(
-        'id,name,description,city,neighborhood,address,lat,lng,status,rejected_reason,created_at,moderated_at,proposed_by,proposer:profiles!proposed_by(display_name,email),categories(label_fr),price_ranges(basis,min_amount,currency),place_photos(storage_path,rights_confirmed,sort)',
+        'id,name,description,city,neighborhood,address,lat,lng,status,rejected_reason,needs_review,created_at,moderated_at,proposed_by,proposer:profiles!proposed_by(display_name,email),categories(label_fr),price_ranges(basis,min_amount,currency),place_photos(storage_path,rights_confirmed,sort)',
       ).not('proposed_by', 'is', null).order('created_at', { ascending: false }).range(offset, offset + 299)) as unknown as Prop[] | null) ?? [];
       rows.push(...page);
       if (page.length < 300) break;
