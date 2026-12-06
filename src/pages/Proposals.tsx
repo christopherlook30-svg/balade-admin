@@ -13,6 +13,15 @@ interface Prop {
 }
 interface Dup { id: string; name: string; status: string; meters: number }
 const TABS = { pending: 'En attente', published: 'Publiées', archived: 'Refusées' } as const;
+const MODERATION_REASONS = [
+  { label: 'Informations incomplètes', value: 'Merci de compléter les informations manquantes (adresse, horaires ou coordonnées).' },
+  { label: 'Position GPS incorrecte', value: 'Merci de vérifier et corriger la position GPS du lieu.' },
+  { label: 'Photos à remplacer', value: 'Merci de fournir des photos nettes et pertinentes dont vous détenez les droits.' },
+  { label: 'Source non vérifiable', value: 'Merci de fournir une source fiable permettant de confirmer les informations du lieu.' },
+  { label: 'Doublon d’un lieu existant', value: 'Cette proposition semble correspondre à un lieu déjà présent dans Balade.' },
+  { label: 'Lieu inexistant ou fermé', value: 'Nous ne pouvons pas confirmer que ce lieu existe ou qu’il est toujours en activité.' },
+  { label: 'Contenu non conforme', value: 'Cette proposition ne respecte pas les critères de publication de Balade.' },
+] as const;
 type Tab = keyof typeof TABS;
 const when = (d: string) => new Date(d).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
 const priceText = (p: Prop) => {
@@ -94,7 +103,13 @@ function Detail({ p, all, onBack, reload }: { p: Prop; all: Prop[]; onBack: () =
       </div>
       {open && (
         <div className="card">
-          <Field label="Motif du refus ou corrections attendues (visible dans le dossier)"><textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="ex. Lieu déjà présent, photos floues…" /></Field>
+          <Field label="Motif prédéfini (facultatif)">
+            <select defaultValue="" onChange={(e) => { const preset = MODERATION_REASONS.find((r) => r.value === e.target.value); if (preset) setReason(preset.value); }}>
+              <option value="">Choisir un motif à insérer…</option>
+              {MODERATION_REASONS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+            </select>
+          </Field>
+          <Field label="Motif du refus ou corrections attendues (modifiable avant envoi)"><textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} placeholder="Choisissez un motif ou rédigez une explication personnalisée…" /></Field>
           <div className="row">
             <button className="primary" onClick={() => void approve()}>Approuver et publier</button>
             {p.status === 'pending' && <><button onClick={() => void requestChanges()}>Demander une correction</button><button className="danger" onClick={() => void reject()}>Refuser</button></>}

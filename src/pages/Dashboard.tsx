@@ -1,6 +1,8 @@
 import { Loading, must, useApp, useLoad } from '../ui.tsx';
 
 interface AdRow { id: string; title: string; status: string; placement: string; impressions: number; clicks: number }
+interface PaymentRow { amount: number; currency: string; status: string }
+interface BillingRow { price_xaf: number }
 
 export function Dashboard() {
   const { sb } = useApp();
@@ -10,7 +12,7 @@ export function Dashboard() {
       if (r.error) throw new Error(r.error.message);
       return (r.count ?? 0) as number;
     };
-    const [published, pending, subs, reports, activeAds, photosUnconfirmed, placesMissingGps, noCategory] = await Promise.all([
+    const [published, pending, subs, reports, activeAds, photosUnconfirmed, placesMissingGps, noCategory, pendingApplications, approvedMerchants, activeCampaigns, pendingCampaigns, premiumPayments, paidAdBilling] = await Promise.all([
       count('places', (q) => q.eq('status', 'published')),
       count('places', (q) => q.eq('status', 'pending')),
       count('source_submissions', (q) => q.eq('status', 'pending')),
@@ -19,9 +21,17 @@ export function Dashboard() {
       count('place_photos', (q) => q.eq('rights_confirmed', false)),
       count('places', (q) => q.or('lat.is.null,lng.is.null')),
       count('places', (q) => q.is('category_id', null)),
+      count('role_applications', (q) => q.eq('status', 'pending')),
+      count('merchant_accounts', (q) => q.not('approved_at', 'is', null)),
+      count('campaigns', (q) => q.eq('status', 'active')),
+      count('campaigns', (q) => q.eq('status', 'pending')),
+      must(await sb.from('premium_payments').select('amount,currency,status').eq('status', 'completed')) as PaymentRow[] | null,
+      must(await sb.from('ad_billing').select('price_xaf').eq('paid', true)) as BillingRow[] | null,
     ]);
     const ads = must(await sb.from('ads').select('id,title,status,placement,impressions,clicks').order('impressions', { ascending: false }).limit(10)) as AdRow[] | null;
-    return { published, pending, subs, reports, activeAds, photosUnconfirmed, placesMissingGps, noCategory, ads: ads ?? [] };
+    const premiumRevenue = (premiumPayments ?? []).filter((p) => p.currency === 'XAF').reduce((sum, p) => sum + Number(p.amount || 0), 0);
+    const adsRevenue = (paidAdBilling ?? []).reduce((sum, p) => sum + Number(p.price_xaf || 0), 0);
+    return { published, pending, subs, reports, activeAds, photosUnconfirmed, placesMissingGps, noCategory, pendingApplications, approvedMerchants, activeCampaigns, pendingCampaigns, revenueXaf: premiumRevenue + adsRevenue, ads: ads ?? [] };
   }, []);
   const d = s.data;
   return (
@@ -39,6 +49,11 @@ export function Dashboard() {
             <div className="card stat"><b>{d.photosUnconfirmed}</b>photos à valider</div>
             <div className="card stat"><b>{d.placesMissingGps}</b>lieux sans GPS</div>
             <div className="card stat"><b>{d.noCategory}</b>lieux sans catégorie</div>
+            <div className="card stat"><b>{d.pendingApplications}</b>candidatures professionnelles à traiter</div>
+            <div className="card stat"><b>{d.approvedMerchants}</b>commerçants approuvés</div>
+            <div className="card stat"><b>{d.activeCampaigns}</b>campagnes actives</div>
+            <div className="card stat"><b>{d.pendingCampaigns}</b>campagnes en attente</div>
+            <div className="card stat"><b>{d.revenueXaf.toLocaleString('fr-FR')} FCFA</b>revenus confirmés (Premium + publicité)</div>
           </div>
           <h2>Annonces : affichages et clics</h2>
           <div className="card">
