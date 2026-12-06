@@ -207,7 +207,8 @@ export function Import() {
             {report.skipped.map((x) => <p className="muted" key={x.key}>• {x.name} ignoré : {x.reason}</p>)}
             {report.imported.map((x) => {
               const failedPhoto = x.notes.some((note) => note.startsWith('Photo non ajoutée'));
-              const retryable = !!photoToUpload(prepared.find((p) => p.row.key === x.key)?.row ?? ({} as ImportRow));
+              const preparedRow = prepared.find((p) => p.row.key === x.key);
+              const retryable = preparedRow ? photoToUpload(preparedRow.row) !== null : false;
               return <div key={x.key} className="muted"><p>• {x.name}</p>{x.notes.map((note, i) => <p key={i} className={note.startsWith('Photo non ajoutée') ? 'err' : 'muted'} style={{ marginTop: 2 }}>{note}</p>)}
                 {failedPhoto && retryable && createdPlaceIds[x.key] && <button disabled={!!busy} onClick={() => retryPhoto(x.key)}>Réessayer l’envoi de la photo</button>}
               </div>;
