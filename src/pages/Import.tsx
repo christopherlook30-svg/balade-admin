@@ -139,12 +139,16 @@ export function Import() {
 
       {step === 2 && (
         <>
-          <div className="row">
-            <select value={fv} onChange={(e) => setFv(e.target.value)}><option value="">Toutes vérifications</option>{Object.entries(VERIF).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-            <select value={fd} onChange={(e) => setFd(e.target.value)}><option value="">Tous les doublons</option><option value="none">Aucun doublon</option><option value="possible">Doublon possible</option><option value="sure">Doublon certain</option><option value="err">Avec erreurs</option></select>
-            <button onClick={() => setSel(Object.fromEntries(prepared.map((p) => [p.row.key, defaultSelected(p)])))}>Sélection conseillée</button>
-            <button onClick={() => setSel(Object.fromEntries(prepared.map((p) => [p.row.key, canImport(p)])))}>Tout sélectionner (importables)</button>
-            <button onClick={() => setSel({})}>Tout désélectionner</button>
+          <div className="import-filters">
+            <div className="import-filter-fields">
+              <Field label="Vérification"><select value={fv} onChange={(e) => setFv(e.target.value)}><option value="">Toutes vérifications</option>{Object.entries(VERIF).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+              <Field label="Doublons"><select value={fd} onChange={(e) => setFd(e.target.value)}><option value="">Tous les doublons</option><option value="none">Aucun doublon</option><option value="possible">Doublon possible</option><option value="sure">Doublon certain</option><option value="err">Avec erreurs</option></select></Field>
+            </div>
+            <div className="import-bulk-actions">
+              <button onClick={() => setSel(Object.fromEntries(prepared.map((p) => [p.row.key, defaultSelected(p)])))}>Sélection conseillée</button>
+              <button onClick={() => setSel(Object.fromEntries(prepared.map((p) => [p.row.key, canImport(p)])))}>Tout sélectionner (importables)</button>
+              <button onClick={() => setSel({})}>Tout désélectionner</button>
+            </div>
           </div>
           <p className="muted">{prepared.length} fiche(s) · {chosen.length} sélectionnée(s). Seules les fiches « Prêt à importer » sont cochées par défaut (aucune fiche issue d’OpenStreetMap seul n’est vérifiée automatiquement) ; « Rejeté » et les doublons certains ne peuvent pas être importés.</p>
           <div className="card hscroll">
@@ -251,4 +255,57 @@ function RowView({ me, p, ok, checked, open, cats, onCheck, onOpen, onPatch }: R
       )}
     </>
   );
+}
+
+interface IMProps { p: ReturnType<typeof prepareAll>[number]; ok: boolean; checked: boolean; cats: Cat[]; me: string; onCheck: (v: boolean) => void; onPatch: (x: Partial<ImportRow>) => void }
+function ImportMobileCard({ p, ok, checked, cats, me, onCheck, onPatch }: IMProps) {
+  const [expanded, setExpanded] = useState(false);
+  const r = p.row;
+  const cat = cats.find((x) => x.id === r.categoryId)?.label_fr ?? r.categoryLabel ?? 'Catégorie inconnue';
+  const gps = r.lat !== null && r.lng !== null && Number.isFinite(r.lat) && Number.isFinite(r.lng);
+  const photoStatus = r.photo ? ({ review: 'À examiner', accepted: 'Acceptée', rejected: 'Refusée' }[photoState(r)]) : 'Aucune photo';
+  return <article className="import-place-card">
+    <div className="import-place-head">
+      <input type="checkbox" checked={checked && ok} disabled={!ok} onChange={(e) => onCheck(e.target.checked)} aria-label={`Sélectionner ${r.name}`} />
+      {r.photo ? <img className="import-place-photo" src={r.photo.url} alt={`Photo proposée : ${r.name}`} loading="lazy" referrerPolicy="no-referrer" /> : <div className="import-place-photo import-no-photo">Photo absente</div>}
+      <div className="import-place-title"><b>{r.name || 'Lieu sans nom'}</b><span>{r.city || 'Ville non renseignée'} · {cat}</span></div>
+    </div>
+    <div className="import-place-badges"><span className="badge">{VERIF[effectiveVerif(r)]}</span><span className="badge">{photoStatus}</span><span className={`badge ${p.dup.level !== 'none' ? 'badge-warn' : ''}`}>{p.dup.level === 'none' ? 'Pas de doublon' : p.dup.level === 'sure' ? 'Doublon certain' : 'Doublon possible'}</span></div>
+    <div className="import-place-meta">
+      <div><small>Adresse</small><span>{r.address || 'Non renseignée'}</span></div>
+      <div><small>Coordonnées GPS</small><span>{gps ? <a href={`https://www.openstreetmap.org/?mlat=${r.lat}&mlon=${r.lng}#map=17/${r.lat}/${r.lng}`} target="_blank" rel="noreferrer">{r.lat!.toFixed(5)}, {r.lng!.toFixed(5)} ↗</a> : 'Non renseignées'}</span></div>
+    </div>
+    {p.issues.errors.length > 0 && <div className="import-place-errors">{p.issues.errors.map((e) => <div key={e}>• {e}</div>)}</div>}
+    <button className="import-expand" onClick={() => setExpanded(!expanded)}>{expanded ? 'Masquer les détails' : 'Voir et modifier la fiche'}</button>
+    {expanded && <div className="import-place-details">
+      <Field label="Nom"><input value={r.name} onChange={(e) => onPatch({ name: e.target.value })} /></Field>
+      <Field label="Catégorie"><select value={r.categoryId ?? ''} onChange={(e) => onPatch({ categoryId: e.target.value ? Number(e.target.value) : null })}><option value="">—</option>{cats.map((x) => <option key={x.id} value={x.id}>{x.label_fr}</option>)}</select></Field>
+      <Field label="Vérification"><select value={r.verif} onChange={(e) => onPatch({ verif: e.target.value as Verif, verifiedBy: e.target.value === 'verified' ? me : null })}>{Object.entries(VERIF).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+      <Field label="Description"><textarea value={r.description} onChange={(e) => onPatch({ description: e.target.value })} /></Field>
+      <Field label="Ville"><input value={r.city} onChange={(e) => onPatch({ city: e.target.value })} /></Field>
+      <Field label="Quartier"><input value={r.neighborhood} onChange={(e) => onPatch({ neighborhood: e.target.value })} /></Field>
+      <Field label="Adresse"><input value={r.address} onChange={(e) => onPatch({ address: e.target.value })} /></Field>
+      <div className="import-place-grid">
+        <Field label="Latitude"><input value={r.lat === null || Number.isNaN(r.lat) ? '' : String(r.lat)} onChange={(e) => onPatch({ lat: parseNumber(e.target.value) })} /></Field>
+        <Field label="Longitude"><input value={r.lng === null || Number.isNaN(r.lng) ? '' : String(r.lng)} onChange={(e) => onPatch({ lng: parseNumber(e.target.value) })} /></Field>
+      </div>
+      <Field label="Horaires"><input value={r.hours} onChange={(e) => onPatch({ hours: e.target.value })} /></Field>
+      <Field label="Téléphone"><input value={r.phone} onChange={(e) => onPatch({ phone: e.target.value })} /></Field>
+      <Field label="Site officiel"><input value={r.website} onChange={(e) => onPatch({ website: e.target.value })} /></Field>
+      {r.photo && <div className="import-photo-review">
+        <img src={r.photo.url} alt={`Photo proposée : ${r.name}`} loading="lazy" referrerPolicy="no-referrer" />
+        <p><b>Photo proposée</b> · {photoStatus}</p>
+        <p className="muted">Auteur : {r.photo.author ?? 'non renseigné'} · Licence : {r.photo.license ?? 'non renseignée'}</p>
+        {r.photo.source && <p><a href={r.photo.source} target="_blank" rel="noreferrer">Ouvrir la page source ↗</a></p>}
+        {r.photo.licenseUrl && <p><a href={r.photo.licenseUrl} target="_blank" rel="noreferrer">Consulter la licence ↗</a></p>}
+        {photoCheck(r.photo).state !== 'eligible' && <p className="err">Photo écartée : {photoCheck(r.photo).reasons.join(' ; ')}</p>}
+        <p className="muted">La photo reste invisible au public jusqu'à validation des droits. Cochez uniquement si le titulaire a réellement donné son accord.</p>
+        <label className="import-consent"><input type="checkbox" checked={r.photo.permissionConfirmed === true} onChange={(e) => onPatch({ photo: { ...r.photo!, permissionConfirmed: e.target.checked, permissionNote: r.photo?.permissionNote ?? null } })} /> Autorisation du titulaire obtenue</label>
+        <Field label="Référence de l'autorisation (10 caractères minimum)"><input value={r.photo.permissionNote ?? ''} onChange={(e) => onPatch({ photo: { ...r.photo!, permissionNote: e.target.value } })} placeholder="Référence de l'accord écrit" /></Field>
+        <div className="import-photo-actions"><button disabled={photoCheck(r.photo).state !== 'eligible'} onClick={() => onPatch({ photoDecision: 'accepted' })}>Accepter la photo</button><button className="danger" onClick={() => onPatch({ photoDecision: 'rejected' })}>Refuser la photo</button></div>
+      </div>}
+      <p className="muted">Sources : {r.sources.length ? r.sources.map((s) => <a key={s} href={s} target="_blank" rel="noreferrer">{s} ↗ </a>) : 'Aucune source'}</p>
+      {p.issues.warnings.map((w) => <p className="muted" key={w}>⚠ {w}</p>)}
+    </div>}
+  </article>;
 }
