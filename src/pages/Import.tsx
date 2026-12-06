@@ -22,6 +22,7 @@ export function Import() {
   const [errs, setErrs] = useState<string[]>([]);
   const [info, setInfo] = useState('');
   const [report, setReport] = useState<Report | null>(null);
+  const [createdPlaceIds, setCreatedPlaceIds] = useState<Record<string, string>>({});
   const [country, setCountry] = useState('République du Congo');
   const [city, setCity] = useState('Brazzaville');
   const [kind, setKind] = useState<Kind>('all');
@@ -38,7 +39,7 @@ export function Import() {
       ex.push(...r);
       if (r.length < 1000) break;
     }
-    setCats(cs); setExisting(ex); setRows(list); setReport(null);
+    setCats(cs); setExisting(ex); setRows(list); setReport(null); setCreatedPlaceIds({});
     setSel(Object.fromEntries(prepareAll(list, cs, ex).map((p) => [p.row.key, defaultSelected(p)])));
     setStep(2);
   };
@@ -96,8 +97,10 @@ export function Import() {
     if (!data?.ok || !data?.storagePath) throw new Error(data?.error || 'Le serveur n’a pas confirmé l’enregistrement de la photo.');
   };
   const doImport = () => guard('Importation en cours…', async () => {
+    const ids: Record<string, string> = {};
     const rep = await runImport(chosen, async (p) => {
       const ins = must(await sb.from('places').insert(toInsert(p.row, profile.id)).select('id').single()) as { id: string };
+      ids[p.row.key] = ins.id;
       const notes: string[] = [];
       const pr = await sb.from('price_ranges').upsert({ place_id: ins.id, basis: 'unknown', extra_fees: 0, currency: 'XAF' }, { onConflict: 'place_id' });
       if (pr.error) notes.push('Prix non initialisé : ' + pr.error.message);
@@ -106,7 +109,25 @@ export function Import() {
       else notes.push(!p.row.photo ? 'Photo à trouver' : photoState(p.row) === 'review' ? 'Photo non téléversée (restée « à examiner »)' : 'Photo non téléversée (refusée ou non conforme)');
       return notes;
     });
+    setCreatedPlaceIds(ids);
     setReport(rep); setStep(3);
+  });
+
+  const retryPhoto = (key: string) => guard('Transfert de la photo en cours…', async () => {
+    const placeId = createdPlaceIds[key];
+    const item = prepared.find((p) => p.row.key === key);
+    const photo = item ? photoToUpload(item.row) : null;
+    if (!placeId || !photo) throw new Error('Cette photo n’est plus admissible au transfert. Revenez à la prévisualisation pour vérifier son acceptation et ses droits.');
+    const existing = must(await sb.from('place_photos').select('id').eq('place_id', placeId).eq('source_url', photo.source).maybeSingle()) as { id: string } | null;
+    if (!existing) await addPhoto(placeId, photo);
+    setReport((current) => current ? {
+      ...current,
+      imported: current.imported.map((entry) => entry.key !== key ? entry : {
+        ...entry,
+        notes: [...entry.notes.filter((note) => !note.startsWith('Photo non ajoutée')),
+          existing ? 'Photo déjà transférée : aucun doublon créé.' : 'Photo ajoutée, droits NON confirmés : à valider dans « Lieux »'],
+      }),
+    } : current);
   });
 
   return (
@@ -184,7 +205,13 @@ export function Import() {
             <p><b>{report.imported.length}</b> importé(s) · <b>{report.skipped.length}</b> ignoré(s) · <b>{report.errors.length}</b> en erreur</p>
             {report.errors.map((x) => <p className="err" key={x.key}>• {x.name} : {x.message}</p>)}
             {report.skipped.map((x) => <p className="muted" key={x.key}>• {x.name} ignoré : {x.reason}</p>)}
-            {report.imported.map((x) => <div key={x.key} className="muted"><p>• {x.name}</p>{x.notes.map((note, i) => <p key={i} className={note.startsWith('Photo non ajoutée') ? 'err' : 'muted'} style={{ marginTop: 2 }}>{note}</p>)}</div>)}
+            {report.imported.map((x) => {
+              const failedPhoto = x.notes.some((note) => note.startsWith('Photo non ajoutée'));
+              const retryable = !!photoToUpload(prepared.find((p) => p.row.key === x.key)?.row ?? ({} as ImportRow));
+              return <div key={x.key} className="muted"><p>• {x.name}</p>{x.notes.map((note, i) => <p key={i} className={note.startsWith('Photo non ajoutée') ? 'err' : 'muted'} style={{ marginTop: 2 }}>{note}</p>)}
+                {failedPhoto && retryable && createdPlaceIds[x.key] && <button disabled={!!busy} onClick={() => retryPhoto(x.key)}>Réessayer l’envoi de la photo</button>}
+              </div>;
+            })}
           </div>
           <p className="muted">Les lieux sont en brouillon : relisez-les dans « Lieux », complétez-les, puis publiez-les.</p>
           <div className="row"><button onClick={() => { setStep(1); setRows([]); setReport(null); }}>Nouvelle importation</button><button className="primary" onClick={() => setStep(2)}>Retour à la liste</button></div>
