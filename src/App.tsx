@@ -6,6 +6,7 @@ import { clearConfig, loadConfig, makeClient, saveConfig, type Config } from './
 import { useThemePref } from './theme.ts';
 import { Ctx, Field, errText, type Profile } from './ui.tsx';
 import { Queue } from './pages/Queue.tsx';
+import { Dashboard } from './pages/Dashboard.tsx';
 import { Status } from './pages/Status.tsx';
 import { Reports } from './pages/Reports.tsx';
 import { Places } from './pages/Places.tsx';
@@ -27,6 +28,7 @@ import { Errors as ClientErrors } from './pages/Errors.tsx';
 interface PageDef { id: string; label: string; icon: string; need: Action; el: ComponentType; tab?: boolean }
 const PAGES: PageDef[] = [
   { id: 'queue', label: 'À traiter', icon: 'ti-inbox', need: 'dashboard.view', el: Queue, tab: true },
+  { id: 'dashboard', label: 'Tableau de bord', icon: 'ti-chart-pie', need: 'dashboard.view', el: Dashboard, tab: true },
   { id: 'proposals', label: 'Propositions', icon: 'ti-map-pin-plus', need: 'places.moderate', el: Proposals },
   { id: 'applications', label: 'Candidatures', icon: 'ti-user-check', need: 'applications.review', el: Applications },
   { id: 'campaigns', label: 'Campagnes', icon: 'ti-speakerphone', need: 'campaigns.manage', el: Campaigns },
