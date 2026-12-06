@@ -151,7 +151,11 @@ export function Import() {
             </div>
           </div>
           <p className="muted">{prepared.length} fiche(s) · {chosen.length} sélectionnée(s). Seules les fiches « Prêt à importer » sont cochées par défaut (aucune fiche issue d’OpenStreetMap seul n’est vérifiée automatiquement) ; « Rejeté » et les doublons certains ne peuvent pas être importés.</p>
-          <div className="card hscroll">
+          <div className="import-cards">
+            {shown.map((p) => <ImportMobileCard key={p.row.key} p={p} ok={canImport(p)} checked={!!sel[p.row.key]} cats={cats} me={profile.email ?? profile.id} onCheck={(v) => setSel({ ...sel, [p.row.key]: v })} onPatch={(x) => patch(p.row.key, x)} />)}
+            {shown.length === 0 && <p className="muted">Aucune fiche pour ce filtre.</p>}
+          </div>
+          <div className="card hscroll import-table">
             <table className="tbl">
               <thead><tr><th /><th>Nom</th><th>Catégorie</th><th>Ville</th><th>Adresse</th><th>GPS</th><th>Photo</th><th>Sources</th><th>Vérif.</th><th>Doublon</th><th>Erreurs</th><th /></tr></thead>
               <tbody>
@@ -166,7 +170,7 @@ export function Import() {
             </table>
             {shown.length === 0 && <p className="muted">Aucune fiche pour ce filtre.</p>}
           </div>
-          <div className="row">
+          <div className="row import-footer-actions">
             <button onClick={() => setStep(1)}>← Autre source</button>
             <button className="primary" disabled={!!busy || chosen.length === 0} onClick={() => void doImport()}>Importer {chosen.length} fiche(s) en brouillon</button>
           </div>
