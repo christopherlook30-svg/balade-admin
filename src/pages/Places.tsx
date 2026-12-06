@@ -6,7 +6,7 @@ import { publicUrl } from '../supabase.ts';
 import { Errors, Field, Loading, check, errText, fmtDate, must, useApp, useLoad, useRun } from '../ui.tsx';
 
 interface Cat { id: number; label_fr: string }
-interface Row { id: string; name: string; city: string; neighborhood: string | null; status: string; verification: string; is_demo: boolean; deleted_at: string | null }
+interface Row { id: string; name: string; city: string; neighborhood: string | null; status: string; verification: string; is_demo: boolean; deleted_at: string | null; lat: number | null; lng: number | null; category_id: number | null; last_verified_at: string | null }
 interface Photo { id: string; storage_path: string; credit: string | null; rights_confirmed: boolean; source_url?: string | null; license?: string | null; license_url?: string | null }
 type Status = PlaceForm['status'];
 const STATUS: Record<string, string> = { draft: 'Brouillon', pending: 'En attente', published: 'Publié', archived: 'Archivé' };
@@ -30,13 +30,14 @@ export function Places() {
   const [editing, setEditing] = useState<F | null>(null);
   const [q, setQ] = useState('');
   const [st, setSt] = useState('');
+  const [completeness, setCompleteness] = useState<'all' | 'missing-gps' | 'missing-category' | 'unverified'>('all');
   const cats = useLoad(async () => (must(await sb.from('categories').select('id,label_fr').order('sort')) as Cat[] | null) ?? [], []);
   const [view, setView] = useState<'active' | 'trash'>('active');
   const [sel, setSel] = useState<Set<string>>(new Set());
   const list = useLoad(async () => {
     const rows: Row[] = [];
     for (let offset = 0; ; offset += 300) {
-      const base = sb.from('places').select('id,name,city,neighborhood,status,verification,is_demo,deleted_at');
+      const base = sb.from('places').select('id,name,city,neighborhood,status,verification,is_demo,deleted_at,lat,lng,category_id,last_verified_at');
       const filtered = view === 'trash' ? base.not('deleted_at', 'is', null) : base.is('deleted_at', null);
       const page = (must(await filtered.order('created_at', { ascending: false }).range(offset, offset + 299)) as Row[] | null) ?? [];
       rows.push(...page);
@@ -59,7 +60,7 @@ export function Places() {
     });
   };
   const setStatus = (id: string, status: Status) => run(async () => { check(await sb.rpc('set_place_status', { p_id: id, p_status: status })); list.reload(); }, 'État mis à jour');
-  const shown = (list.data ?? []).filter((r) => (!st || r.status === st) && (!q || (r.name + ' ' + (r.city ?? '') + ' ' + (r.neighborhood ?? '')).toLowerCase().includes(q.toLowerCase())));
+  const shown = (list.data ?? []).filter((r) => (!st || r.status === st) && (!q || (r.name + ' ' + (r.city ?? '') + ' ' + (r.neighborhood ?? '')).toLowerCase().includes(q.toLowerCase())) && (completeness === 'all' || (completeness === 'missing-gps' ? r.lat == null || r.lng == null : completeness === 'missing-category' ? r.category_id == null : r.verification !== 'verified' || !r.last_verified_at)));
 
   const toggleSel = (id: string) => setSel((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const allSelected = shown.length > 0 && shown.every((r) => sel.has(r.id));
@@ -89,6 +90,7 @@ export function Places() {
       <div className="row">
         <input placeholder="Rechercher…" value={q} onChange={(e) => setQ(e.target.value)} />
         <select value={st} onChange={(e) => setSt(e.target.value)}><option value="">Tous les états</option>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+        <select aria-label="Filtrer les lieux incomplets" value={completeness} onChange={(e) => setCompleteness(e.target.value as typeof completeness)}><option value="all">Toutes les fiches</option><option value="missing-gps">Sans coordonnées GPS</option><option value="missing-category">Sans catégorie</option><option value="unverified">À vérifier</option></select>
         {can(profile.role, 'places.propose') && view === 'active' && <button className="primary" onClick={() => void open(null)}>+ Nouveau lieu</button>}
         {canModerate && <button onClick={() => setView(view === 'active' ? 'trash' : 'active')}>{view === 'active' ? 'Corbeille' : '← Retour aux lieux'}</button>}
       </div>
@@ -106,7 +108,12 @@ export function Places() {
         {shown.map((r) => (
           <div className="item" key={r.id}>
             {canModerate && <input type="checkbox" checked={sel.has(r.id)} onChange={() => toggleSel(r.id)} aria-label={`Sélectionner ${r.name}`} style={{ flex: '0 0 auto' }} />}
-            <div style={{ flex: 1 }}><b>{r.name}</b> {r.is_demo && <span className="badge">DÉMO</span>}<div className="muted">{r.neighborhood ?? '—'} · {r.city} · <span className="badge">{STATUS[r.status]}</span></div></div>
+            <div style={{ flex: 1 }}><b>{r.name}</b> {r.is_demo && <span className="badge">DÉMO</span>}<div className="muted">{r.neighborhood ?? '—'} · {r.city} · <span className="badge">{STATUS[r.status]}</span></div>
+              <div className="row" style={{ gap: 5, marginTop: 5 }}>
+                {(r.lat == null || r.lng == null) && <span className="badge badge-warn">GPS manquant</span>}
+                {r.category_id == null && <span className="badge badge-warn">Catégorie manquante</span>}
+                {r.verification !== 'verified' && <span className="badge">À vérifier</span>}
+              </div></div>
             <div className="row" style={{ flex: '0 0 auto' }}>
               {canModerate && view === 'active' && r.status === 'pending' && <><button className="primary" onClick={() => void setStatus(r.id, 'published')}>Publier</button><button onClick={() => void setStatus(r.id, 'draft')}>Refuser</button></>}
               {view === 'active' && <button onClick={() => void open(r.id)}>Ouvrir</button>}

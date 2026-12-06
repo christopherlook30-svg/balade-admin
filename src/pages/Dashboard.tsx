@@ -10,15 +10,18 @@ export function Dashboard() {
       if (r.error) throw new Error(r.error.message);
       return (r.count ?? 0) as number;
     };
-    const [published, pending, subs, reports, activeAds] = await Promise.all([
+    const [published, pending, subs, reports, activeAds, photosUnconfirmed, placesMissingGps, noCategory] = await Promise.all([
       count('places', (q) => q.eq('status', 'published')),
       count('places', (q) => q.eq('status', 'pending')),
       count('source_submissions', (q) => q.eq('status', 'pending')),
       count('reports', (q) => q.eq('resolved', false)),
       count('ads', (q) => q.eq('status', 'active')),
+      count('place_photos', (q) => q.eq('rights_confirmed', false)),
+      count('places', (q) => q.or('lat.is.null,lng.is.null')),
+      count('places', (q) => q.is('category_id', null)),
     ]);
     const ads = must(await sb.from('ads').select('id,title,status,placement,impressions,clicks').order('impressions', { ascending: false }).limit(10)) as AdRow[] | null;
-    return { published, pending, subs, reports, activeAds, ads: ads ?? [] };
+    return { published, pending, subs, reports, activeAds, photosUnconfirmed, placesMissingGps, noCategory, ads: ads ?? [] };
   }, []);
   const d = s.data;
   return (
@@ -33,6 +36,9 @@ export function Dashboard() {
             <div className="card stat"><b>{d.subs}</b>soumissions à traiter</div>
             <div className="card stat"><b>{d.reports}</b>signalements ouverts</div>
             <div className="card stat"><b>{d.activeAds}</b>annonces actives</div>
+            <div className="card stat"><b>{d.photosUnconfirmed}</b>photos à valider</div>
+            <div className="card stat"><b>{d.placesMissingGps}</b>lieux sans GPS</div>
+            <div className="card stat"><b>{d.noCategory}</b>lieux sans catégorie</div>
           </div>
           <h2>Annonces : affichages et clics</h2>
           <div className="card">
