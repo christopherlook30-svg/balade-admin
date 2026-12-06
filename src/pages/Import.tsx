@@ -93,7 +93,20 @@ export function Import() {
         permissionNote: ph.permissionNote ?? null,
       },
     });
-    if (error) throw new Error(`Transfert photo impossible : ${error.message}. Vérifiez que la fonction Supabase « import-place-photo » est déployée.`);
+    if (error) {
+      // Supabase renvoie une FunctionsHttpError dont context contient la réponse HTTP
+      // de l'Edge Function. Lire son JSON permet d'afficher la vraie cause (hôte refusé,
+      // licence invalide, Storage, etc.) au lieu du message générique « non-2xx ».
+      let reason = error.message;
+      const response = (error as typeof error & { context?: Response }).context;
+      if (response) {
+        try {
+          const payload = await response.clone().json() as { error?: string; message?: string };
+          reason = payload.error || payload.message || reason;
+        } catch { /* réponse non JSON : conserver le message SDK */ }
+      }
+      throw new Error(`Transfert photo impossible : ${reason}`);
+    }
     if (!data?.ok || !data?.storagePath) throw new Error(data?.error || 'Le serveur n’a pas confirmé l’enregistrement de la photo.');
   };
   const doImport = () => guard('Importation en cours…', async () => {
