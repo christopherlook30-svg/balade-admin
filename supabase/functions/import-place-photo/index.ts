@@ -8,6 +8,7 @@ const cors = {
 
 const allowedHosts = new Set([
   "upload.wikimedia.org",
+  "commons.wikimedia.org",
   "images.unsplash.com",
   "images.pexels.com",
   "images.pexels-cdn.com",
@@ -65,9 +66,28 @@ Deno.serve(async (req) => {
   const { data: place, error: placeError } = await admin.from("places").select("id").eq("id", body.placeId).maybeSingle();
   if (placeError || !place) return json(404, { ok: false, error: "Lieu introuvable." });
 
-  let response: Response;
-  try { response = await fetch(image, { redirect: "error", signal: AbortSignal.timeout(20000) }); }
-  catch { return json(502, { ok: false, error: "Téléchargement distant impossible (CORS contourné côté serveur, mais hébergeur indisponible ou redirection refusée)." }); }
+  // Wikimedia peut fournir une URL commons.wikimedia.org qui redirige vers
+  // upload.wikimedia.org. Suivre uniquement les redirections HTTPS vers un hôte
+  // explicitement autorisé afin de ne pas ouvrir un proxy SSRF.
+  let response: Response | null = null;
+  let downloadUrl = image;
+  try {
+    for (let hop = 0; hop <= 4; hop++) {
+      response = await fetch(downloadUrl, { redirect: "manual", signal: AbortSignal.timeout(20000) });
+      if (![301, 302, 303, 307, 308].includes(response.status)) break;
+      const location = response.headers.get("location");
+      if (!location || hop === 4) return json(502, { ok: false, error: "Redirection de l’hébergeur invalide ou trop longue." });
+      const next = new URL(location, downloadUrl);
+      if (next.protocol !== "https:" || !allowedHosts.has(next.hostname.toLowerCase()) || next.username || next.password) {
+        return json(400, { ok: false, error: "Redirection vers un hébergeur photo non autorisé." });
+      }
+      downloadUrl = next;
+    }
+  } catch (error) {
+    console.error("import-place-photo download failed", error);
+    return json(502, { ok: false, error: "Téléchargement distant impossible : hébergeur indisponible ou délai dépassé." });
+  }
+  if (!response) return json(502, { ok: false, error: "Aucune réponse de l’hébergeur photo." });
   if (!response.ok) return json(502, { ok: false, error: `L’hébergeur a répondu HTTP ${response.status}.` });
 
   const mime = (response.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
