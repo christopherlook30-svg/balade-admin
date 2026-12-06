@@ -34,10 +34,16 @@ export function Places() {
   const [view, setView] = useState<'active' | 'trash'>('active');
   const [sel, setSel] = useState<Set<string>>(new Set());
   const list = useLoad(async () => {
-    const base = sb.from('places').select('id,name,city,neighborhood,status,verification,is_demo,deleted_at');
-    const filtered = view === 'trash' ? base.not('deleted_at', 'is', null) : base.is('deleted_at', null);
+    const rows: Row[] = [];
+    for (let offset = 0; ; offset += 300) {
+      const base = sb.from('places').select('id,name,city,neighborhood,status,verification,is_demo,deleted_at');
+      const filtered = view === 'trash' ? base.not('deleted_at', 'is', null) : base.is('deleted_at', null);
+      const page = (must(await filtered.order('created_at', { ascending: false }).range(offset, offset + 299)) as Row[] | null) ?? [];
+      rows.push(...page);
+      if (page.length < 300) break;
+    }
     setSel(new Set());
-    return (must(await filtered.order('created_at', { ascending: false }).limit(300)) as Row[] | null) ?? [];
+    return rows;
   }, [view]);
   const { run } = useRun();
 
