@@ -162,7 +162,7 @@ export function Import() {
             <p><b>{report.imported.length}</b> importé(s) · <b>{report.skipped.length}</b> ignoré(s) · <b>{report.errors.length}</b> en erreur</p>
             {report.errors.map((x) => <p className="err" key={x.key}>• {x.name} : {x.message}</p>)}
             {report.skipped.map((x) => <p className="muted" key={x.key}>• {x.name} ignoré : {x.reason}</p>)}
-            {report.imported.map((x) => <p className="muted" key={x.key}>• {x.name}{x.notes.length ? ' — ' + x.notes.join(' ; ') : ''}</p>)}
+            {report.imported.map((x) => <div key={x.key} className="muted"><p>• {x.name}</p>{x.notes.map((note, i) => <p key={i} className={note.startsWith('Photo non ajoutée') ? 'err' : 'muted'} style={{ marginTop: 2 }}>{note}</p>)}</div>)}
           </div>
           <p className="muted">Les lieux sont en brouillon : relisez-les dans « Lieux », complétez-les, puis publiez-les.</p>
           <div className="row"><button onClick={() => { setStep(1); setRows([]); setReport(null); }}>Nouvelle importation</button><button className="primary" onClick={() => setStep(2)}>Retour à la liste</button></div>
