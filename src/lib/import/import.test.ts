@@ -114,6 +114,11 @@ test('photo admissible : toutes les métadonnées exigées', () => {
   assert.equal(photoCheck(ph({ license: 'CC0', author: null })).state, 'eligible');
   assert.equal(photoCheck(ph({ license: 'CC BY-NC 4.0' })).state, 'refused');
   assert.equal(photoCheck(ph({ license: 'CC BY-ND 4.0' })).state, 'refused');
+  // Une autorisation explicite permet d'accepter une photo dont la licence publique
+  // est inconnue/restrictive et dont l'auteur ou l'URL de licence ne sont pas fournis.
+  assert.equal(photoCheck(ph({ license: null, author: null, licenseUrl: null, permissionConfirmed: true, permissionNote: 'Accord écrit reçu le 06/12/2026' })).state, 'eligible');
+  assert.equal(photoCheck(ph({ license: 'CC BY-NC 4.0', permissionConfirmed: true, permissionNote: 'Autorisation écrite signée' })).state, 'eligible');
+  assert.equal(photoCheck(ph({ license: null, author: null, licenseUrl: null, permissionConfirmed: true, permissionNote: 'court' })).state, 'incomplete');
   for (const bad of [{ license: null }, { license: 'Licence maison' }, { author: null }, { author: '  ' }, { source: '' }, { licenseUrl: null }, { url: 'http://x.org/a.jpg' }, { source: 'http://commons.wikimedia.org/x' }, { url: '' }]) {
     const c = photoCheck(ph(bad));
     assert.equal(c.state, 'incomplete', JSON.stringify(bad));
