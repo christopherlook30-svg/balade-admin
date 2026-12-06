@@ -11,6 +11,7 @@ const allowedHosts = new Set([
   "images.unsplash.com",
   "images.pexels.com",
   "images.pexels-cdn.com",
+  "osiris-balonga.github.io",
 ]);
 
 function json(status: number, body: Record<string, unknown>) {
@@ -42,7 +43,7 @@ Deno.serve(async (req) => {
     return json(403, { ok: false, error: "Seuls les administrateurs peuvent importer des photos." });
   }
 
-  let body: { placeId?: string; imageUrl?: string; sourceUrl?: string; author?: string | null; license?: string | null; licenseUrl?: string | null };
+  let body: { placeId?: string; imageUrl?: string; sourceUrl?: string; author?: string | null; license?: string | null; licenseUrl?: string | null; permissionConfirmed?: boolean; permissionNote?: string | null };
   try { body = await req.json(); } catch { return json(400, { ok: false, error: "Corps JSON invalide." }); }
   if (!body.placeId || !/^[0-9a-f-]{36}$/i.test(body.placeId)) return json(400, { ok: false, error: "Identifiant de lieu invalide." });
 
@@ -51,6 +52,9 @@ Deno.serve(async (req) => {
   if (image.protocol !== "https:" || !allowedHosts.has(image.hostname.toLowerCase())) {
     return json(400, { ok: false, error: "Hébergeur photo non autorisé. Utilisez Wikimedia Commons, Unsplash ou Pexels." });
   }
+  const permissionConfirmed = body.permissionConfirmed === true && (body.permissionNote?.trim().length ?? 0) >= 10;
+  if (body.permissionConfirmed && !permissionConfirmed) return json(400, { ok: false, error: "La référence de l’autorisation doit contenir au moins 10 caractères." });
+  if (image.hostname.toLowerCase() === "osiris-balonga.github.io" && !permissionConfirmed) return json(403, { ok: false, error: "Pour les photos officielles Culture Parc, attestez avoir obtenu l’autorisation du titulaire des droits et indiquez sa référence." });
   for (const field of [body.sourceUrl, body.licenseUrl]) {
     if (field) {
       try { if (new URL(field).protocol !== "https:") return json(400, { ok: false, error: "Les sources et licences doivent être en HTTPS." }); }
@@ -107,6 +111,9 @@ Deno.serve(async (req) => {
     author: body.author || null,
     license: body.license || null,
     license_url: body.licenseUrl || null,
+    permission_confirmed_by: permissionConfirmed ? userData.user.id : null,
+    permission_confirmed_at: permissionConfirmed ? new Date().toISOString() : null,
+    permission_note: permissionConfirmed ? body.permissionNote!.trim() : null,
   });
   if (insertError) {
     await admin.storage.from("place-photos").remove([path]);
