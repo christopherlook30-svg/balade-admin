@@ -59,7 +59,7 @@ export function Places() {
     });
   };
   const setStatus = (id: string, status: Status) => run(async () => { check(await sb.rpc('set_place_status', { p_id: id, p_status: status })); list.reload(); }, 'État mis à jour');
-  const shown = (list.data ?? []).filter((r) => (!st || r.status === st) && (!q || (r.name + ' ' + (r.neighborhood ?? '')).toLowerCase().includes(q.toLowerCase())));
+  const shown = (list.data ?? []).filter((r) => (!st || r.status === st) && (!q || (r.name + ' ' + (r.city ?? '') + ' ' + (r.neighborhood ?? '')).toLowerCase().includes(q.toLowerCase())));
 
   const toggleSel = (id: string) => setSel((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const allSelected = shown.length > 0 && shown.every((r) => sel.has(r.id));
