@@ -94,18 +94,31 @@ function Detail({ p, all, onBack, reload }: { p: Prop; all: Prop[]; onBack: () =
 
 export function Proposals() {
   const { sb } = useApp();
-  const list = useLoad(async () => (must(await sb.from('places').select(
-    'id,name,description,city,neighborhood,address,lat,lng,status,rejected_reason,created_at,moderated_at,proposed_by,proposer:profiles!proposed_by(display_name,email),categories(label_fr),price_ranges(basis,min_amount,currency),place_photos(storage_path,rights_confirmed,sort)',
-  ).not('proposed_by', 'is', null).order('created_at', { ascending: false }).limit(300)) as unknown as Prop[] | null) ?? [], []);
+  const list = useLoad(async () => {
+    const rows: Prop[] = [];
+    for (let offset = 0; ; offset += 300) {
+      const page = (must(await sb.from('places').select(
+        'id,name,description,city,neighborhood,address,lat,lng,status,rejected_reason,created_at,moderated_at,proposed_by,proposer:profiles!proposed_by(display_name,email),categories(label_fr),price_ranges(basis,min_amount,currency),place_photos(storage_path,rights_confirmed,sort)',
+      ).not('proposed_by', 'is', null).order('created_at', { ascending: false }).range(offset, offset + 299)) as unknown as Prop[] | null) ?? [];
+      rows.push(...page);
+      if (page.length < 300) break;
+    }
+    return rows;
+  }, []);
   const [tab, setTab] = useState<Tab>('pending');
+  const [q, setQ] = useState('');
   const [sel, setSel] = useState('');
   const all = list.data ?? [];
   const chosen = all.find((p) => p.id === sel);
   if (chosen) return <Detail p={chosen} all={all} onBack={() => setSel('')} reload={list.reload} />;
-  const shown = all.filter((p) => p.status === tab);
+  const needle = q.trim().toLocaleLowerCase();
+  const shown = all.filter((p) => p.status === tab && (!needle || [p.name, p.city, p.neighborhood ?? '', p.proposer?.display_name ?? '', p.proposer?.email ?? ''].join(' ').toLocaleLowerCase().includes(needle)));
   return (
     <>
       <h1>Propositions de lieux</h1>
+      <div className="row">
+        <input placeholder="Rechercher un lieu ou un proposant…" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
       <div className="row">
         {(Object.keys(TABS) as Tab[]).map((k) => <button key={k} className={tab === k ? 'primary' : ''} onClick={() => setTab(k)}>{TABS[k]} ({all.filter((p) => p.status === k).length})</button>)}
       </div>
