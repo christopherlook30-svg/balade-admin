@@ -15,6 +15,9 @@ import { Ads } from './pages/Ads.tsx';
 import { Categories, Settings, Users } from './pages/Admin.tsx';
 import { Premium } from './pages/Premium.tsx';
 import { Applications } from './pages/Applications.tsx';
+import { AdPacks } from './pages/AdPacks.tsx';
+import { Campaigns } from './pages/Campaigns.tsx';
+import { Requests } from './pages/Requests.tsx';
 import { Proposals } from './pages/Proposals.tsx';
 import { Import } from './pages/Import.tsx';
 import { Cities } from './pages/Cities.tsx';
@@ -26,6 +29,9 @@ const PAGES: PageDef[] = [
   { id: 'queue', label: 'À traiter', icon: 'ti-inbox', need: 'dashboard.view', el: Queue, tab: true },
   { id: 'proposals', label: 'Propositions', icon: 'ti-map-pin-plus', need: 'places.moderate', el: Proposals },
   { id: 'applications', label: 'Candidatures', icon: 'ti-user-check', need: 'applications.review', el: Applications },
+  { id: 'campaigns', label: 'Campagnes', icon: 'ti-speakerphone', need: 'campaigns.manage', el: Campaigns },
+  { id: 'packs', label: 'Packs', icon: 'ti-packages', need: 'campaigns.manage', el: AdPacks },
+  { id: 'requests', label: 'Demandes', icon: 'ti-message-check', need: 'requests.review', el: Requests },
   { id: 'places', label: 'Lieux', icon: 'ti-map-pin', need: 'places.view', el: Places, tab: true },
   { id: 'import', label: 'Importation', icon: 'ti-upload', need: 'places.import', el: Import },
   { id: 'ads', label: 'Annonces', icon: 'ti-speakerphone', need: 'ads.manage', el: Ads, tab: true },
