@@ -62,7 +62,7 @@ function Detail({ p, all, onBack, reload }: { p: Prop; all: Prop[]; onBack: () =
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
           {photos.map((ph) => (
             <a key={ph.storage_path} href={url(ph.storage_path)} target="_blank" rel="noreferrer">
-              <img src={url(ph.storage_path.replace(/\.jpg$/i, '_t.jpg'))} alt="Photo proposée" style={{ width: '100%', borderRadius: 8, display: 'block' }} />
+              <img src={url(ph.storage_path)} alt="Photo proposée" style={{ width: '100%', borderRadius: 8, display: 'block' }} />
             </a>
           ))}
         </div>
