@@ -34,6 +34,8 @@ export function Places() {
   const cats = useLoad(async () => (must(await sb.from('categories').select('id,label_fr').order('sort')) as Cat[] | null) ?? [], []);
   const [view, setView] = useState<'active' | 'trash'>('active');
   const [sel, setSel] = useState<Set<string>>(new Set());
+  const [bulkCategory, setBulkCategory] = useState('');
+  const [bulkVerification, setBulkVerification] = useState('');
   const list = useLoad(async () => {
     const rows: Row[] = [];
     for (let offset = 0; ; offset += 300) {
@@ -63,6 +65,21 @@ export function Places() {
   const shown = (list.data ?? []).filter((r) => (!st || r.status === st) && (!q || (r.name + ' ' + (r.city ?? '') + ' ' + (r.neighborhood ?? '')).toLowerCase().includes(q.toLowerCase())) && (completeness === 'all' || (completeness === 'missing-gps' ? r.lat == null || r.lng == null : completeness === 'missing-category' ? r.category_id == null : r.verification !== 'verified' || !r.last_verified_at)));
 
   const toggleSel = (id: string) => setSel((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const applyBulkEdit = () => {
+    const ids = [...sel];
+    if (!ids.length || (!bulkCategory && !bulkVerification)) return;
+    const changes: Record<string, unknown> = {};
+    if (bulkCategory) changes.category_id = Number(bulkCategory);
+    if (bulkVerification) {
+      changes.verification = bulkVerification;
+      if (bulkVerification === 'verified') changes.last_verified_at = new Date().toISOString();
+    }
+    void run(async () => {
+      check(await sb.from('places').update(changes).in('id', ids));
+      setSel(new Set()); setBulkCategory(''); setBulkVerification('');
+      list.reload();
+    }, `Modifications appliquées à ${ids.length} lieu(x)`);
+  };
   const allSelected = shown.length > 0 && shown.every((r) => sel.has(r.id));
   const bulk = async (kind: 'trash' | 'restore' | 'purge') => {
     const ids = [...sel];
@@ -97,7 +114,14 @@ export function Places() {
       {canModerate && shown.length > 0 && (
         <div className="row" style={{ alignItems: 'center' }}>
           <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={allSelected} onChange={() => setSel(allSelected ? new Set() : new Set(shown.map((r) => r.id)))} />Tout sélectionner ({shown.length})</label>
-          {sel.size > 0 && view === 'active' && <button className="danger" onClick={() => void bulk('trash')}>Mettre à la corbeille ({sel.size})</button>}
+          {sel.size > 0 && view === 'active' && <>
+            {canWrite && <div className="row" style={{ flexBasis: '100%' }}>
+              <select aria-label="Catégorie à appliquer" value={bulkCategory} onChange={(e) => setBulkCategory(e.target.value)}><option value="">Ne pas modifier la catégorie</option>{cats.data?.map((cat) => <option key={cat.id} value={cat.id}>{cat.label_fr}</option>)}</select>
+              <select aria-label="Fiabilité à appliquer" value={bulkVerification} onChange={(e) => setBulkVerification(e.target.value)}><option value="">Ne pas modifier la fiabilité</option><option value="unverified">Non vérifiées</option><option value="declared">Déclaratives</option><option value="verified">Vérifiées (date du jour)</option></select>
+              <button className="primary" disabled={!bulkCategory && !bulkVerification} onClick={applyBulkEdit}>Appliquer aux {sel.size} lieux</button>
+            </div>}
+            <button className="danger" onClick={() => void bulk('trash')}>Mettre à la corbeille ({sel.size})</button>
+          </>}
           {sel.size > 0 && view === 'trash' && <button className="primary" onClick={() => void bulk('restore')}>Restaurer ({sel.size})</button>}
           {sel.size > 0 && view === 'trash' && canWrite && <button className="danger" onClick={() => void bulk('purge')}>Supprimer définitivement ({sel.size})</button>}
         </div>
