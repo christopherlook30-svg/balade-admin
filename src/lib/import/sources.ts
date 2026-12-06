@@ -90,6 +90,14 @@ export async function collect(city: string, country: string, kind: Kind): Promis
   const data = (await getJson('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(overpassQuery(area, kind)) })) as { elements: OsmEl[] };
   return { rows: mapOverpass(data.elements, { country, city }), truncated: data.elements.length >= OVERPASS_LIMIT };
 }
+export async function searchCommons(name: string): Promise<PhotoCand | null> {
+  const q = name.trim();
+  if (q.length < 3) return null;
+  const url = `https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrnamespace=6&gsrlimit=1&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1600`;
+  const result = mapCommons(await getJson(url));
+  return result.values().next().value ?? null;
+}
+
 export async function fetchCommons(files: string[]): Promise<Map<string, PhotoCand>> {
   const all = new Map<string, PhotoCand>();
   for (let i = 0; i < files.length; i += 40) {
