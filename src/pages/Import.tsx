@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { parseCsv } from '../lib/import/csv.ts';
 import { parseXlsx } from '../lib/import/xlsx.ts';
 import { canImport, defaultSelected, licenseDuties, effectiveVerif, parseNumber, photoCheck, photoState, photoToUpload, stateBadges, prepareAll, rowsFromTable, runImport, toInsert, type Cat, type Existing, type ImportRow, type PhotoCand, type Report, type Verif } from '../lib/import/model.ts';
-import { collect, fetchCommons, KINDS, OVERPASS_LIMIT, type Kind } from '../lib/import/sources.ts';
+import { collect, fetchCommons, searchCommons, KINDS, OVERPASS_LIMIT, type Kind } from '../lib/import/sources.ts';
 import { Errors, Field, check, errText, must, useApp } from '../ui.tsx';
 
 const VERIF: Record<Verif, string> = { verified: 'Vérifié', to_check: 'À vérifier', rejected: 'Rejeté' };
@@ -57,9 +57,21 @@ export function Import() {
     const files = [...new Set(found.map((r) => r.commonsFile).filter((x): x is string => !!x))];
     let photos = new Map<string, PhotoCand>();
     try { photos = await fetchCommons(files); } catch { setInfo('Photos Wikimedia Commons indisponibles pour le moment : fiches chargées sans photo.'); }
-    const list = found.map((r) => ({ ...r, photo: r.commonsFile ? (photos.get(r.commonsFile) ?? null) : null }));
+    const list: ImportRow[] = [];
+    let searchedPhotos = 0;
+    for (const r of found) {
+      let photo = r.commonsFile ? (photos.get(r.commonsFile) ?? null) : null;
+      // Quand OSM ne fournit aucun fichier Commons, chercher une suggestion par nom.
+      // La photo reste toujours à examiner et nécessite une acceptation manuelle.
+      if (!photo && !r.commonsFile && searchedPhotos < 20) {
+        searchedPhotos++;
+        try { photo = await searchCommons(r.name); } catch { /* la fiche reste importable sans photo */ }
+      }
+      list.push({ ...r, photo });
+    }
     await load(list);
-    setInfo(`${list.length} lieu(x) trouvé(s) dans OpenStreetMap${truncated ? ` — résultats limités à ${OVERPASS_LIMIT} : la collecte n’est PAS exhaustive` : ' — la collecte reste non exhaustive (dépend des contributions OSM)'}.`);
+    const suggested = list.filter((r) => r.photo !== null).length;
+    setInfo(`${list.length} lieu(x) trouvé(s) dans OpenStreetMap · ${suggested} photo(s) proposée(s) (à examiner manuellement)${truncated ? ` — résultats limités à ${OVERPASS_LIMIT} : la collecte n’est PAS exhaustive` : ' — la collecte reste non exhaustive (dépend des contributions OSM)'}.`);
   });
 
   const shown = prepared.filter((p) => (!fv || effectiveVerif(p.row) === fv) && (!fd || (fd === 'err' ? p.issues.errors.length > 0 : p.dup.level === fd)));
