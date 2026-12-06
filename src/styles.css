@@ -215,3 +215,37 @@ html, body, #root { min-width: 0; width: 100%; }
 @media(min-width:700px){
   .import-cards{display:none}
 }
+
+
+/* Admin mobile completion pass: predictable layouts for dense forms and action groups. */
+.content form,.content .card{min-width:0}
+.content .row{align-items:flex-end}
+.content .row>label{min-width:0}
+.content input:not([type=checkbox]):not([type=radio]),.content select,.content textarea{min-width:0;max-width:100%}
+.content button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.item>.row{align-items:center}
+.item>.row button{min-width:0}
+@media(max-width:699px){
+  .content{padding-left:12px;padding-right:12px}
+  .import-filters{display:flex;flex-direction:column;gap:12px}
+  .import-filter-fields{display:flex;flex-direction:column;gap:8px}
+  .import-filter-fields>*{width:100%;min-width:0}
+  .import-bulk-actions,.import-footer-actions{display:flex;flex-direction:column;align-items:stretch;width:100%}
+  .import-bulk-actions>* ,.import-footer-actions>*{width:100%;flex:1 1 auto}
+  .import-place-card{padding:11px;border-radius:12px}
+  .import-place-head{grid-template-columns:22px 64px minmax(0,1fr);gap:8px}
+  .import-place-photo{width:64px;height:64px}
+  .import-place-meta{grid-template-columns:minmax(0,1fr)}
+  .import-place-details{overflow:hidden}
+  .import-place-grid{grid-template-columns:minmax(0,1fr)}
+  .import-photo-review{padding:9px}
+  .import-photo-actions{display:grid;grid-template-columns:minmax(0,1fr)}
+  .import-photo-actions button{width:100%;min-width:0}
+  .content .item{align-items:flex-start}
+  .content .item>.row{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .content .item>.row button{width:100%}
+}
+@media(min-width:700px) and (max-width:899px){
+  .import-filter-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .import-place-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
