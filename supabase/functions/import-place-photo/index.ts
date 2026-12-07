@@ -13,7 +13,13 @@ const allowedHosts = new Set([
   "images.pexels.com",
   "images.pexels-cdn.com",
   "osiris-balonga.github.io",
+  "graph.facebook.com",
 ]);
+
+function isAllowedHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return allowedHosts.has(host) || host === "fbcdn.net" || host.endsWith(".fbcdn.net");
+}
 
 function json(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), {
@@ -50,7 +56,7 @@ Deno.serve(async (req) => {
 
   let image: URL;
   try { image = new URL(body.imageUrl ?? ""); } catch { return json(400, { ok: false, error: "URL de photo invalide." }); }
-  if (image.protocol !== "https:" || !allowedHosts.has(image.hostname.toLowerCase())) {
+  if (image.protocol !== "https:" || !isAllowedHost(image.hostname)) {
     return json(400, { ok: false, error: "Hébergeur photo non autorisé. Utilisez Wikimedia Commons, Unsplash ou Pexels." });
   }
   const permissionConfirmed = body.permissionConfirmed === true && (body.permissionNote?.trim().length ?? 0) >= 10;
@@ -78,7 +84,7 @@ Deno.serve(async (req) => {
       const location = response.headers.get("location");
       if (!location || hop === 4) return json(502, { ok: false, error: "Redirection de l’hébergeur invalide ou trop longue." });
       const next = new URL(location, downloadUrl);
-      if (next.protocol !== "https:" || !allowedHosts.has(next.hostname.toLowerCase()) || next.username || next.password) {
+      if (next.protocol !== "https:" || !isAllowedHost(next.hostname) || next.username || next.password) {
         return json(400, { ok: false, error: "Redirection vers un hébergeur photo non autorisé." });
       }
       downloadUrl = next;
