@@ -61,7 +61,9 @@ Deno.serve(async (req) => {
   }
   const permissionConfirmed = body.permissionConfirmed === true && (body.permissionNote?.trim().length ?? 0) >= 10;
   if (body.permissionConfirmed && !permissionConfirmed) return json(400, { ok: false, error: "La référence de l’autorisation doit contenir au moins 10 caractères." });
-  if (image.hostname.toLowerCase() === "osiris-balonga.github.io" && !permissionConfirmed) return json(403, { ok: false, error: "Pour les photos officielles Culture Parc, attestez avoir obtenu l’autorisation du titulaire des droits et indiquez sa référence." });
+  const imageHost = image.hostname.toLowerCase();
+  const isOfficialCultureParcHost = imageHost === "osiris-balonga.github.io" || imageHost === "graph.facebook.com" || imageHost === "fbcdn.net" || imageHost.endsWith(".fbcdn.net");
+  if (isOfficialCultureParcHost && !permissionConfirmed) return json(403, { ok: false, error: "Pour les photos provenant des canaux officiels de Culture Parc, attestez avoir obtenu l’autorisation du titulaire des droits et indiquez sa référence." });
   for (const field of [body.sourceUrl, body.licenseUrl]) {
     if (field) {
       try { if (new URL(field).protocol !== "https:") return json(400, { ok: false, error: "Les sources et licences doivent être en HTTPS." }); }
