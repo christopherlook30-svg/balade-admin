@@ -235,12 +235,16 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
       photos.reload();
     }, `${batch.length} photo(s) ajoutée(s)`);
   };
-  const removePhoto = (p: Photo) => run(async () => {
-    const bucket = p.storage_path.startsWith('moderation/') || p.storage_path.startsWith('proposals/') ? 'proposal-photos' : 'place-photos';
-    check(await sb.storage.from(bucket).remove([p.storage_path, thumbPath(p.storage_path)]));
-    check(await sb.from('place_photos').delete().eq('id', p.id));
-    photos.reload();
-  }, 'Photo supprimée');
+  const removePhoto = (p: Photo) => {
+    // a572b2c : confirmation avant suppression (perte de données définitive)
+    if (!window.confirm('Supprimer cette photo ?\nElle sera effacée du stockage et retirée de la fiche.')) return;
+    void run(async () => {
+      const bucket = p.storage_path.startsWith('moderation/') || p.storage_path.startsWith('proposals/') ? 'proposal-photos' : 'place-photos';
+      check(await sb.storage.from(bucket).remove([p.storage_path, thumbPath(p.storage_path)]));
+      check(await sb.from('place_photos').delete().eq('id', p.id));
+      photos.reload();
+    }, 'Photo supprimée');
+  };
   const togglePhoto = (p: Photo) => run(async () => {
     const privatePath = p.storage_path.startsWith('moderation/') || p.storage_path.startsWith('proposals/');
     const fileName = p.storage_path.split('/').pop();

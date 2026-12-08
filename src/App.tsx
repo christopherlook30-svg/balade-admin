@@ -71,6 +71,7 @@ function Setup({ onDone }: { onDone: (c: Config) => void }) {
   const err = url || key ? validateConfig(url, key) : null;
   return (
     <div className="content"><div className="card">
+      <small className="muted">Balade · Administration</small>
       <h1>Connexion au serveur</h1>
       <p className="muted">Une seule fois sur cet appareil. Collez l'adresse du projet Supabase et la clé publique « anon ». N'utilisez jamais la clé « service_role ».</p>
       <Field label="Adresse du projet"><input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://xxxx.supabase.co" /></Field>
@@ -84,21 +85,34 @@ function Setup({ onDone }: { onDone: (c: Config) => void }) {
 function Login({ sb }: { sb: SupabaseClient }) {
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
+  const [show, setShow] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const frError = (m: string) => /invalid login credentials/i.test(m) ? 'E-mail ou mot de passe incorrect.'
+    : /email not confirmed/i.test(m) ? 'Adresse e-mail non confirmée. Vérifiez votre boîte de réception.'
+    : /rate limit|too many/i.test(m) ? 'Trop de tentatives. Réessayez dans un instant.' : m;
   const go = async () => {
     setBusy(true); setMsg(null);
     const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password: pw });
-    if (error) setMsg('Connexion impossible : ' + error.message);
+    if (error) setMsg('Connexion impossible : ' + frError(error.message));
+    setBusy(false);
+  };
+  const reset = async () => {
+    if (!email.trim()) { setMsg('Indiquez votre e-mail pour recevoir un lien de réinitialisation.'); return; }
+    setBusy(true); setMsg(null);
+    const { error } = await sb.auth.resetPasswordForEmail(email.trim());
+    setMsg(error ? 'Envoi impossible : ' + frError(error.message) : 'Lien de réinitialisation envoyé à ' + email.trim() + '.');
     setBusy(false);
   };
   return (
     <div className="content"><div className="card" style={{ maxWidth: 420, margin: '8vh auto 0' }}>
       <h1>Balade · Administration</h1>
       <Field label="E-mail"><input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-      <Field label="Mot de passe"><input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void go(); }} /></Field>
-      {msg && <p className="err">{msg}</p>}
+      <Field label="Mot de passe"><div style={{ display: 'flex', gap: 6 }}><input type={show ? 'text' : 'password'} autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void go(); }} /><button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Masquer le mot de passe' : 'Afficher le mot de passe'} aria-pressed={show} style={{ flex: '0 0 auto' }}>{show ? 'Masquer' : 'Afficher'}</button></div></Field>
+      {msg && <p className={msg.startsWith('Connexion impossible') ? 'err' : 'muted'}>{msg}</p>}
       <p><button className="primary" disabled={busy || !email || !pw} onClick={() => void go()}>Se connecter</button></p>
+      {!busy && (!email || !pw) && <p className="muted">Renseignez l'e-mail et le mot de passe pour activer la connexion.</p>}
+      <p><button disabled={busy} onClick={() => void reset()}>Mot de passe oublié ?</button></p>
       <p><button onClick={() => { clearConfig(); location.reload(); }}>Changer de serveur</button></p>
     </div></div>
   );
@@ -112,6 +126,8 @@ export default function App() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [page, setPage] = useState('queue');
+  const [pageTitle, setPageTitle] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
   const [more, setMore] = useState(false);
   const [expandedGroup, setExpandedGroup] = useState('overview');
   const [navSearch, setNavSearch] = useState('');
@@ -140,6 +156,13 @@ export default function App() {
     const group = NAV_GROUPS.find((g) => g.pages.some((id) => id === page));
     if (group) setExpandedGroup(group.id);
   }, [page]);
+  // a572b2c : fermeture du menu « Plus » au clavier (accessibilité)
+  useEffect(() => {
+    if (!more) return;
+    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') setMore(false); };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [more]);
 
   if (!config || !sb) return <Setup onDone={setConfig} />;
   if (userId === undefined) return <div className="content"><p className="muted">Chargement…</p></div>;
@@ -156,7 +179,11 @@ export default function App() {
   const groups = NAV_GROUPS.map((g) => ({ ...g, items: visible.filter((p) => (g.pages as readonly string[]).includes(p.id)) })).filter((g) => g.items.length > 0);
   const tabs = visible.filter((p) => ['queue', 'dashboard', 'places'].includes(p.id));
   const filteredGroups = groups.map((g) => ({ ...g, items: g.items.filter((p) => !navSearch.trim() || p.label.toLocaleLowerCase('fr').includes(navSearch.trim().toLocaleLowerCase('fr')) || g.label.toLocaleLowerCase('fr').includes(navSearch.trim().toLocaleLowerCase('fr'))) })).filter((g) => g.items.length > 0);
-  const go = (id: string) => { setPage(id); setMore(false); window.scrollTo({ top: 0 }); };
+  // a572b2c : confirmation avant de quitter une fiche non enregistrée
+  const go = (id: string) => {
+    if (dirty && !window.confirm('Quitter sans enregistrer ? Les modifications seront perdues.')) return;
+    setDirty(false); setPageTitle(null); setPage(id); setMore(false); window.scrollTo({ top: 0 });
+  };
   const themeBtn = (
     <button className="iconbtn" onClick={theme.next} aria-label={THEME_LABEL[theme.pref]} title={THEME_LABEL[theme.pref]}>
       <i className={`ti ${THEME_ICON[theme.pref]}`} aria-hidden="true" />
@@ -164,7 +191,7 @@ export default function App() {
   );
 
   return (
-    <Ctx.Provider value={{ sb, profile, go, toast: (text, bad = false) => setToastMsg({ text, bad }) }}>
+    <Ctx.Provider value={{ sb, profile, go, markDirty: (d = true) => setDirty(d), setTitle: setPageTitle, toast: (text, bad = false) => setToastMsg({ text, bad }) }}>
       <div className="shell">
         <nav className="side" aria-label="Navigation">
           <div className="brand"><span className="brand-mark"><i className="ti ti-map-2" aria-hidden="true" /></span><span className="brand-copy">Balade <small>STUDIO · ADMINISTRATION</small></span></div>
@@ -182,18 +209,18 @@ export default function App() {
           <div className="side-account"><span className="account-avatar">{(profile.display_name || profile.email || 'B').charAt(0).toUpperCase()}</span><span className="account-copy"><b>{profile.display_name || 'Équipe Balade'}</b><small>{profile.role.replace('_', ' ')}</small></span><button className="account-exit" title="Se déconnecter" aria-label="Se déconnecter" onClick={() => void sb.auth.signOut()}><i className="ti ti-logout" aria-hidden="true" /></button></div>
         </nav>
         <header className="topbar">
-          <div className="topbar-context"><small><span>ESPACE DE PILOTAGE</span><i className="ti ti-chevron-right" aria-hidden="true" />{current?.label}</small><b>{current?.label}</b></div>
+          <div className="topbar-context"><small><span>ESPACE DE PILOTAGE</span><i className="ti ti-chevron-right" aria-hidden="true" />{current?.label}</small><b>{pageTitle ?? current?.label}</b></div>
           <div className="topbar-actions"><div className="profile-chip"><span className="account-avatar">{(profile.display_name || profile.email || 'B').charAt(0).toUpperCase()}</span><span><b>{profile.display_name || 'Équipe Balade'}</b><small>{profile.role.replace('_', ' ')}</small></span></div>{themeBtn}</div>
         </header>
         <main className="content"><div className="page-stage" key={current?.id}>{Page ? <Page /> : <p>Aucune page disponible pour ce rôle.</p>}</div></main>
       </div>
       <nav className="tabs" aria-label="Navigation principale">
-        {tabs.map((p) => <button key={p.id} className={p.id === current?.id ? 'on' : ''} onClick={() => go(p.id)}><i className={`ti ${p.icon}`} aria-hidden="true" />{p.label}</button>)}
-        <button className={more || !tabs.some((p) => p.id === current?.id) ? 'on' : ''} onClick={() => { setMore(true); setNavSearch(''); }}><i className="ti ti-menu-2" aria-hidden="true" />Menu</button>
+        {tabs.map((p) => <button key={p.id} className={p.id === current?.id ? 'on' : ''} aria-current={p.id === current?.id ? 'page' : undefined} onClick={() => go(p.id)}><i className={`ti ${p.icon}`} aria-hidden="true" />{p.label}</button>)}
+        <button className={more || !tabs.some((p) => p.id === current?.id) ? 'on' : ''} aria-current={more ? 'page' : undefined} onClick={() => { setMore(true); setNavSearch(''); }}><i className="ti ti-menu-2" aria-hidden="true" />Menu</button>
       </nav>
       {more && (
         <div className="sheetbg" onClick={() => setMore(false)}>
-          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+          <div className="sheet" role="dialog" aria-modal="true" aria-label="Navigation" onClick={(e) => e.stopPropagation()}>
             <div className="sheet-head"><div><b>Navigation</b><p className="muted">{profile.email}</p></div><button className="iconbtn sheet-close" aria-label="Fermer le menu" onClick={() => setMore(false)}><i className="ti ti-x" aria-hidden="true" /></button></div>
             <input className="nav-search mobile-search" aria-label="Rechercher une page" placeholder="Rechercher une rubrique…" value={navSearch} onChange={(e) => setNavSearch(e.target.value)} />
             <div className="sheet-groups">

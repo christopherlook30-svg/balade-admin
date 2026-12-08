@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Role } from './lib/permissions.ts';
 
 export interface Profile { id: string; email: string | null; display_name: string | null; role: Role }
-export interface AppCtx { sb: SupabaseClient; profile: Profile; toast: (text: string, bad?: boolean) => void; go: (page: string) => void }
+export interface AppCtx { sb: SupabaseClient; profile: Profile; toast: (text: string, bad?: boolean) => void; go: (page: string) => void; markDirty: (dirty?: boolean) => void; setTitle: (title: string | null) => void }
 export const Ctx = createContext<AppCtx | null>(null);
 export function useApp(): AppCtx {
   const c = useContext(Ctx);
@@ -25,9 +25,9 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
-    set((s) => ({ ...s, loading: true }));
+    set((s) => ({ ...s, loading: true, error: null }));
     fn().then((d) => { if (alive) set({ data: d, error: null, loading: false }); })
-      .catch((e: unknown) => { if (alive) set({ data: null, error: errText(e), loading: false }); });
+      .catch((e: unknown) => { if (alive) set((s) => ({ ...s, error: errText(e), loading: false })); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, tick]);
@@ -51,9 +51,9 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 export function Errors({ list }: { list: string[] }) {
   return list.length ? <div className="err">{list.map((m) => <div key={m}>• {m}</div>)}</div> : null;
 }
-export function Loading({ s }: { s: { loading: boolean; error: string | null } }) {
-  if (s.loading) return <p className="muted">Chargement…</p>;
-  if (s.error) return <p className="err">Erreur : {s.error}</p>;
+export function Loading({ s }: { s: { loading: boolean; error: string | null; reload?: () => void } }) {
+  if (s.loading && !s.error) return <p className="muted">Chargement…</p>;
+  if (s.error) return <p className="err">Erreur : {s.error}{s.reload && <> <button onClick={s.reload}>Réessayer</button></>}</p>;
   return null;
 }
 export const fmtDate = (d: string | null): string => (d ? new Date(d).toLocaleDateString('fr-FR') : '—');

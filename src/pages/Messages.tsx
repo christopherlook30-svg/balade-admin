@@ -6,7 +6,7 @@ const KIND: Record<string, string> = { problem: 'Problème', idea: 'Idée', othe
 
 /** Messages envoyés depuis « Signaler un problème » dans l'app. */
 export function Messages() {
-  const { sb } = useApp();
+  const { sb, toast } = useApp();
   const [all, setAll] = useState(false);
   const list = useLoad(async () => {
     let q = sb.from('feedback').select('id,created_at,kind,message,contact,app_version,handled').order('created_at', { ascending: false }).limit(100);
@@ -15,6 +15,9 @@ export function Messages() {
   }, [all]);
   const { run } = useRun();
   const mark = (m: Msg) => run(async () => { check(await sb.from('feedback').update({ handled: !m.handled }).eq('id', m.id)); list.reload(); }, m.handled ? 'Remis à traiter' : 'Marqué comme traité');
+  const copy = async (t: string) => {
+    try { await navigator.clipboard.writeText(t); toast('Contact copié'); } catch { toast('Copie impossible sur cet appareil', true); }
+  };
   return (
     <>
       <h1>Messages</h1>
@@ -27,7 +30,7 @@ export function Messages() {
             <div>
               <span className="badge">{KIND[m.kind] ?? m.kind}</span> <span className="muted">{fmtDate(m.created_at)}{m.app_version ? ` · v${m.app_version}` : ''}</span>
               <div style={{ margin: '6px 0', whiteSpace: 'pre-wrap' }}>{m.message}</div>
-              <div className="muted">Contact : {m.contact ?? 'non indiqué'}</div>
+              <div className="muted">Contact : {m.contact ? (/^[^@\s]+@[^@\s]+$/.test(m.contact) ? <a href={`mailto:${m.contact}`}>{m.contact}</a> : <a href={`tel:${m.contact.replace(/\s/g, '')}`}>{m.contact}</a>) : 'non indiqué'}{m.contact && <> <button style={{ padding: '2px 8px', fontSize: 12 }} onClick={() => void copy(m.contact!)}>Copier</button></>}</div>
             </div>
             <button className={m.handled ? '' : 'primary'} onClick={() => void mark(m)}>{m.handled ? 'Rouvrir' : 'Marquer traité'}</button>
           </div>
