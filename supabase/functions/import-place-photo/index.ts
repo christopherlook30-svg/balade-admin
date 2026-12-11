@@ -124,8 +124,9 @@ Deno.serve(async (req) => {
   let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
 
-  const path = `${body.placeId}/${crypto.randomUUID()}.${ext}`;
-  const { error: uploadError } = await admin.storage.from("place-photos").upload(path, bytes, { contentType: mime, upsert: false });
+  const path = `moderation/${body.placeId}/${crypto.randomUUID()}.${ext}`;
+  // Les photos importées restent privées tant qu'un administrateur n'a pas confirmé les droits.
+  const { error: uploadError } = await admin.storage.from("proposal-photos").upload(path, bytes, { contentType: mime, upsert: false });
   if (uploadError) return json(500, { ok: false, error: `Échec Storage : ${uploadError.message}` });
 
   const credit = [body.author?.trim(), body.license?.trim()].filter(Boolean).join(" — ") || null;
