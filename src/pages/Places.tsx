@@ -229,20 +229,32 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
 
     if (!p.rights_confirmed) {
       // Une photo en attente est copiée vers le bucket public uniquement après confirmation.
-      let sourceBucket = privatePath ? 'proposal-photos' : 'place-photos';
-      let source = await sb.storage.from(sourceBucket).download(p.storage_path);
-      if (source.error || !source.data) {
-        sourceBucket = 'place-photos';
-        source = await sb.storage.from(sourceBucket).download(p.storage_path);
+      let sourceBucket = 'proposal-photos';
+      let sourceData: Blob | null = null;
+      if (privatePath) {
+        const privateSource = await sb.storage.from('proposal-photos').download(p.storage_path);
+        if (!privateSource.error && privateSource.data) sourceData = privateSource.data;
       }
-      if (source.error || !source.data) throw new Error(source.error?.message ?? 'Photo source introuvable.');
+      if (!sourceData) {
+        sourceBucket = 'place-photos';
+        const response = await fetch(publicUrl(sb, 'place-photos', p.storage_path));
+        if (!response.ok) throw new Error('Photo source introuvable.');
+        sourceData = await response.blob();
+      }
       const oldThumb = thumbPath(p.storage_path);
-      const thumb = await sb.storage.from(sourceBucket).download(oldThumb);
+      let thumbData: Blob | null = null;
+      if (sourceBucket === 'proposal-photos') {
+        const privateThumb = await sb.storage.from('proposal-photos').download(oldThumb);
+        if (!privateThumb.error && privateThumb.data) thumbData = privateThumb.data;
+      } else {
+        const thumbResponse = await fetch(publicUrl(sb, 'place-photos', oldThumb));
+        if (thumbResponse.ok) thumbData = await thumbResponse.blob();
+      }
       const nextPath = `${f.id}/${crypto.randomUUID()}-${fileName}`;
       const uploaded = [nextPath, thumbPath(nextPath)];
       try {
-        check(await sb.storage.from('place-photos').upload(nextPath, source.data, { contentType: photoMime(p.storage_path), upsert: false }));
-        if (!thumb.error && thumb.data) check(await sb.storage.from('place-photos').upload(thumbPath(nextPath), thumb.data, { contentType: photoMime(oldThumb), upsert: false }));
+        check(await sb.storage.from('place-photos').upload(nextPath, sourceData, { contentType: photoMime(p.storage_path), upsert: false }));
+        if (thumbData) check(await sb.storage.from('place-photos').upload(thumbPath(nextPath), thumbData, { contentType: photoMime(oldThumb), upsert: false }));
         const updated = await sb.from('place_photos').update({ storage_path: nextPath, rights_confirmed: true }).eq('id', p.id);
         if (updated.error) throw new Error(updated.error.message);
       } catch (error) {
@@ -253,15 +265,17 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
       await sb.storage.from(sourceBucket).remove([p.storage_path, oldThumb]);
     } else {
       // Retirer les droits retire aussi le fichier public : un simple booléen ne protège pas un bucket public.
-      const source = await sb.storage.from('place-photos').download(p.storage_path);
-      if (source.error || !source.data) throw new Error(source.error?.message ?? 'Photo publique introuvable.');
+      const response = await fetch(publicUrl(sb, 'place-photos', p.storage_path));
+      if (!response.ok) throw new Error('Photo publique introuvable.');
+      const sourceData = await response.blob();
       const oldThumb = thumbPath(p.storage_path);
-      const thumb = await sb.storage.from('place-photos').download(oldThumb);
+      const thumbResponse = await fetch(publicUrl(sb, 'place-photos', oldThumb));
+      const thumbData = thumbResponse.ok ? await thumbResponse.blob() : null;
       const nextPath = `moderation/${f.id}/${crypto.randomUUID()}-${fileName}`;
       const privateCopies = [nextPath, thumbPath(nextPath)];
       try {
-        check(await sb.storage.from('proposal-photos').upload(nextPath, source.data, { contentType: photoMime(p.storage_path), upsert: false }));
-        if (!thumb.error && thumb.data) check(await sb.storage.from('proposal-photos').upload(thumbPath(nextPath), thumb.data, { contentType: photoMime(oldThumb), upsert: false }));
+        check(await sb.storage.from('proposal-photos').upload(nextPath, sourceData, { contentType: photoMime(p.storage_path), upsert: false }));
+        if (thumbData) check(await sb.storage.from('proposal-photos').upload(thumbPath(nextPath), thumbData, { contentType: photoMime(oldThumb), upsert: false }));
       } catch (error) {
         await sb.storage.from('proposal-photos').remove(privateCopies);
         throw error;
@@ -273,8 +287,8 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
       }
       const updated = await sb.from('place_photos').update({ storage_path: nextPath, rights_confirmed: false }).eq('id', p.id);
       if (updated.error) {
-        await sb.storage.from('place-photos').upload(p.storage_path, source.data, { contentType: photoMime(p.storage_path), upsert: true });
-        if (!thumb.error && thumb.data) await sb.storage.from('place-photos').upload(oldThumb, thumb.data, { contentType: photoMime(oldThumb), upsert: true });
+        await sb.storage.from('place-photos').upload(p.storage_path, sourceData, { contentType: photoMime(p.storage_path), upsert: true });
+        if (thumbData) await sb.storage.from('place-photos').upload(oldThumb, thumbData, { contentType: photoMime(oldThumb), upsert: true });
         await sb.storage.from('proposal-photos').remove(privateCopies);
         throw new Error(updated.error.message);
       }
