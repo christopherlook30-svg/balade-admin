@@ -69,7 +69,11 @@ Deno.serve(async (req) => {
   const saleId = String(payload?.sale?.id ?? '');
 
   const { data: prev } = await admin.from('chariow_deliveries').select('outcome').eq('delivery_id', deliveryId).maybeSingle();
-  if (prev && prev.outcome !== 'error') return ok('duplicate');
+  // Une livraison interrompue après l'enregistrement (outcome=received), ou
+  // traitée trop tôt (processed:awaiting_payment), doit pouvoir être rejouée.
+  // Seuls les résultats terminaux sont considérés comme des doublons définitifs.
+  const terminal = new Set(['processed:completed', 'processed:mismatch', 'processed:failed', 'processed:abandoned', 'processed:unknown', 'ignored']);
+  if (prev && terminal.has(String(prev.outcome))) return ok('duplicate');
   await admin.from('chariow_deliveries').upsert({ delivery_id: deliveryId, event, sale_id: saleId || null, outcome: 'received' });
 
   let outcome = 'ignored';
