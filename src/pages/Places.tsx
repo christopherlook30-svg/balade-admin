@@ -239,7 +239,7 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
         await sb.storage.from('place-photos').remove([nextPath, thumbPath(nextPath)]);
         throw new Error(updated.error.message);
       }
-      if (sourceBucket === 'proposal-photos') await sb.storage.from(sourceBucket).remove([p.storage_path, oldThumb]);
+      await sb.storage.from(sourceBucket).remove([p.storage_path, oldThumb]);
     } else {
       // Retirer les droits retire aussi le fichier public : un simple booléen ne protège pas un bucket public.
       const source = await sb.storage.from('place-photos').download(p.storage_path);
