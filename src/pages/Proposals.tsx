@@ -80,7 +80,7 @@ function Detail({ p, all, onBack, reload }: { p: Prop; all: Prop[]; onBack: () =
           source = await sb.storage.from(sourceBucket).download(ph.storage_path);
         }
         if (source.error || !source.data) throw new Error(source.error?.message ?? 'Photo de proposition introuvable.');
-        const destination = `${p.id}/${fileName}`;
+        const destination = `${p.id}/${crypto.randomUUID()}.jpg`;
         check(await sb.storage.from('place-photos').upload(destination, source.data, { contentType: 'image/jpeg', upsert: false }));
         uploaded.push(destination);
         const oldThumb = ph.storage_path.replace(/(\.[^.]+)$/i, '_t$1');
