@@ -144,7 +144,7 @@ Deno.serve(async (req) => {
     permission_note: permissionConfirmed ? body.permissionNote!.trim() : null,
   });
   if (insertError) {
-    await admin.storage.from("place-photos").remove([path]);
+    await admin.storage.from("proposal-photos").remove([path]);
     return json(500, { ok: false, error: `Photo stockée mais métadonnées refusées : ${insertError.message}` });
   }
 
