@@ -42,9 +42,83 @@ function Detail({ p, all, onBack, reload }: { p: Prop; all: Prop[]; onBack: () =
     return (r.data as Dup[] | null) ?? [];
   }, [p.id]);
   const mine = all.filter((x) => x.proposed_by === p.proposed_by);
-  const url = (path: string) => sb.storage.from('place-photos').getPublicUrl(path).data.publicUrl;
   const photos = [...(p.place_photos ?? [])].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
-  const approve = () => run(async () => { check(await sb.rpc('moderate_proposal', { p_id: p.id, p_action: 'approve', p_reason: null })); reload(); onBack(); }, 'Lieu publié');
+  const photoKey = photos.map((ph) => ph.storage_path).join('|');
+  const photoUrls = useLoad(async () => {
+    const pairs = await Promise.all(photos.map(async (ph) => {
+      if (ph.storage_path.startsWith('proposals/')) {
+        const signed = await sb.storage.from('proposal-photos').createSignedUrl(ph.storage_path, 3600);
+        if (!signed.error && signed.data?.signedUrl) return [ph.storage_path, signed.data.signedUrl] as const;
+      }
+      return [ph.storage_path, sb.storage.from('place-photos').getPublicUrl(ph.storage_path).data.publicUrl] as const;
+    }));
+    return Object.fromEntries(pairs) as Record<string, string>;
+  }, [p.id, photoKey]);
+  const url = (path: string) => photoUrls.data?.[path] ?? '';
+  const approve = () => run(async () => {
+    const oldPaths: string[] = [];
+    const newPaths: string[] = [];
+    const uploaded: string[] = [];
+    const sources: { bucket: string; path: string }[] = [];
+    let pathsPromoted = false;
+    try {
+      // Les propositions récentes sont privées. On copie les originaux et vignettes
+      // vers le bucket public seulement au moment de leur approbation.
+      for (const ph of photos) {
+        const prefix = `proposals/${p.proposed_by}/`;
+        if (!ph.storage_path.startsWith(prefix)) continue;
+        const parts = ph.storage_path.split('/');
+        const fileName = parts[2];
+        if (parts.length !== 3 || !/^[A-Za-z0-9_-]+\.jpg$/i.test(fileName)) {
+          throw new Error('Chemin de photo de proposition invalide.');
+        }
+        let sourceBucket = 'proposal-photos';
+        let source = await sb.storage.from(sourceBucket).download(ph.storage_path);
+        if (source.error || !source.data) {
+          // Compatibilité avec les propositions créées avant le passage au bucket privé.
+          sourceBucket = 'place-photos';
+          source = await sb.storage.from(sourceBucket).download(ph.storage_path);
+        }
+        if (source.error || !source.data) throw new Error(source.error?.message ?? 'Photo de proposition introuvable.');
+        const destination = `${p.id}/${fileName}`;
+        check(await sb.storage.from('place-photos').upload(destination, source.data, { contentType: 'image/jpeg', upsert: false }));
+        uploaded.push(destination);
+        const oldThumb = ph.storage_path.replace(/(\.[^.]+)$/i, '_t$1');
+        const newThumb = destination.replace(/(\.[^.]+)$/i, '_t$1');
+        const thumb = await sb.storage.from(sourceBucket).download(oldThumb);
+        if (!thumb.error && thumb.data) {
+          check(await sb.storage.from('place-photos').upload(newThumb, thumb.data, { contentType: 'image/jpeg', upsert: false }));
+          uploaded.push(newThumb);
+        }
+        oldPaths.push(ph.storage_path);
+        newPaths.push(destination);
+        sources.push({ bucket: sourceBucket, path: ph.storage_path });
+      }
+
+      if (oldPaths.length) {
+        check(await sb.rpc('promote_proposal_photo_paths', { p_place: p.id, p_old_paths: oldPaths, p_new_paths: newPaths }));
+        pathsPromoted = true;
+      }
+      check(await sb.rpc('moderate_proposal', { p_id: p.id, p_action: 'approve', p_reason: null }));
+    } catch (error) {
+      if (pathsPromoted) {
+        const rollback = await sb.rpc('promote_proposal_photo_paths', { p_place: p.id, p_old_paths: newPaths, p_new_paths: oldPaths });
+        if (rollback.error) throw new Error('La publication a échoué et le retour des photos privées doit être vérifié dans la modération.');
+      }
+      if (uploaded.length) await sb.storage.from('place-photos').remove(uploaded);
+      throw error;
+    }
+
+    // Les copies privées ne sont supprimées qu'après la publication et la mise à jour des chemins.
+    for (const source of sources) {
+      await sb.storage.from(source.bucket).remove([
+        source.path,
+        source.path.replace(/(\.[^.]+)$/i, '_t$1'),
+      ]);
+    }
+    reload();
+    onBack();
+  }, 'Lieu publié et photos rendues publiques');
   const requestChanges = () => run(async () => {
     if (reason.trim().length < 3) throw new Error('Précisez les corrections attendues (3 caractères minimum).');
     check(await sb.rpc('moderate_proposal', { p_id: p.id, p_action: 'request_changes', p_reason: reason.trim() }));
@@ -77,8 +151,10 @@ function Detail({ p, all, onBack, reload }: { p: Prop; all: Prop[]; onBack: () =
         {photos.length === 0 && <p className="muted">Aucune photo.</p>}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
           {photos.map((ph) => (
-            <a key={ph.storage_path} href={url(ph.storage_path)} target="_blank" rel="noreferrer">
-              <img src={url(ph.storage_path)} alt="Photo proposée" style={{ width: '100%', borderRadius: 8, display: 'block' }} />
+            <a key={ph.storage_path} href={url(ph.storage_path) || undefined} target="_blank" rel="noreferrer">
+              {url(ph.storage_path)
+                ? <img src={url(ph.storage_path)} alt="Photo proposée" style={{ width: '100%', borderRadius: 8, display: 'block' }} />
+                : <span className="muted">Chargement de la photo privée…</span>}
             </a>
           ))}
         </div>
