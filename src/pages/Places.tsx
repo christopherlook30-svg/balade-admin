@@ -233,34 +233,57 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
   }, 'Photo supprimée');
   const togglePhoto = (p: Photo) => run(async () => {
     const isPrivate = p.storage_path.startsWith('moderation/') || p.storage_path.startsWith('proposals/');
+    const ext = p.storage_path.split('.').pop()?.toLowerCase() || 'jpg';
+    const hasJpegThumb = ext === 'jpg' || ext === 'jpeg';
+    const thumbOf = (path: string) => path.replace(/\.(jpe?g)$/i, '_t.jpg');
+
     if (!p.rights_confirmed && isPrivate) {
       const source = await sb.storage.from('proposal-photos').download(p.storage_path);
       if (source.error || !source.data) throw new Error(source.error?.message ?? 'Photo privée introuvable.');
-      const ext = p.storage_path.split('.').pop()?.toLowerCase() || 'jpg';
+      const oldThumb = hasJpegThumb ? thumbOf(p.storage_path) : null;
+      const thumbSource = oldThumb ? await sb.storage.from('proposal-photos').download(oldThumb) : null;
       const publicPath = `${f.id}/${crypto.randomUUID()}.${ext}`;
+      const publicThumb = hasJpegThumb ? thumbOf(publicPath) : null;
       check(await sb.storage.from('place-photos').upload(publicPath, source.data, { contentType: source.data.type || 'image/jpeg' }));
+      if (thumbSource?.data && publicThumb) {
+        check(await sb.storage.from('place-photos').upload(publicThumb, thumbSource.data, { contentType: thumbSource.data.type || 'image/jpeg' }));
+      }
       const updated = await sb.from('place_photos').update({ storage_path: publicPath, rights_confirmed: true }).eq('id', p.id);
       if (updated.error) {
-        await sb.storage.from('place-photos').remove([publicPath]);
+        await sb.storage.from('place-photos').remove(publicThumb ? [publicPath, publicThumb] : [publicPath]);
         throw new Error(updated.error.message);
       }
-      const oldFiles = [p.storage_path];
-      if (/\.jpg$/i.test(p.storage_path)) oldFiles.push(p.storage_path.replace(/\.jpg$/i, '_t.jpg'));
-      await sb.storage.from('proposal-photos').remove(oldFiles);
+      const oldFiles = oldThumb ? [p.storage_path, oldThumb] : [p.storage_path];
+      const removed = await sb.storage.from('proposal-photos').remove(oldFiles);
+      if (removed.error) console.warn('Nettoyage de la copie privée à terminer', removed.error);
     } else if (p.rights_confirmed && !isPrivate) {
       const source = await sb.storage.from('place-photos').download(p.storage_path);
       if (source.error || !source.data) throw new Error(source.error?.message ?? 'Photo publique introuvable.');
-      const ext = p.storage_path.split('.').pop()?.toLowerCase() || 'jpg';
+      const oldThumb = hasJpegThumb ? thumbOf(p.storage_path) : null;
+      const thumbSource = oldThumb ? await sb.storage.from('place-photos').download(oldThumb) : null;
       const privatePath = `moderation/${f.id}/${crypto.randomUUID()}.${ext}`;
+      const privateThumb = hasJpegThumb ? thumbOf(privatePath) : null;
       check(await sb.storage.from('proposal-photos').upload(privatePath, source.data, { contentType: source.data.type || 'image/jpeg' }));
+      if (thumbSource?.data && privateThumb) {
+        check(await sb.storage.from('proposal-photos').upload(privateThumb, thumbSource.data, { contentType: thumbSource.data.type || 'image/jpeg' }));
+      }
       const updated = await sb.from('place_photos').update({ storage_path: privatePath, rights_confirmed: false }).eq('id', p.id);
       if (updated.error) {
-        await sb.storage.from('proposal-photos').remove([privatePath]);
+        await sb.storage.from('proposal-photos').remove(privateThumb ? [privatePath, privateThumb] : [privatePath]);
         throw new Error(updated.error.message);
       }
-      const oldFiles = [p.storage_path];
-      if (/\.jpg$/i.test(p.storage_path)) oldFiles.push(p.storage_path.replace(/\.jpg$/i, '_t.jpg'));
-      await sb.storage.from('place-photos').remove(oldFiles);
+      const oldFiles = oldThumb ? [p.storage_path, oldThumb] : [p.storage_path];
+      const removed = await sb.storage.from('place-photos').remove(oldFiles);
+      if (removed.error) {
+        // Si la suppression publique échoue, restaure la référence et les fichiers publics.
+        await sb.storage.from('place-photos').upload(p.storage_path, source.data, { contentType: source.data.type || 'image/jpeg', upsert: true });
+        if (thumbSource?.data && oldThumb) {
+          await sb.storage.from('place-photos').upload(oldThumb, thumbSource.data, { contentType: thumbSource.data.type || 'image/jpeg', upsert: true });
+        }
+        await sb.from('place_photos').update({ storage_path: p.storage_path, rights_confirmed: true }).eq('id', p.id);
+        await sb.storage.from('proposal-photos').remove(privateThumb ? [privatePath, privateThumb] : [privatePath]);
+        throw new Error('Impossible de masquer le fichier public ; les droits restent confirmés. Réessayez.');
+      }
     } else {
       check(await sb.from('place_photos').update({ rights_confirmed: !p.rights_confirmed }).eq('id', p.id));
     }
