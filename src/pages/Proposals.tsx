@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Field, Loading, check, must, useApp, useLoad, useRun } from '../ui.tsx';
 
 interface Photo { storage_path: string; rights_confirmed: boolean; sort: number | null }
@@ -42,9 +42,79 @@ function Detail({ p, all, onBack, reload }: { p: Prop; all: Prop[]; onBack: () =
     return (r.data as Dup[] | null) ?? [];
   }, [p.id]);
   const mine = all.filter((x) => x.proposed_by === p.proposed_by);
-  const url = (path: string) => sb.storage.from('place-photos').getPublicUrl(path).data.publicUrl;
   const photos = [...(p.place_photos ?? [])].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
-  const approve = () => run(async () => { check(await sb.rpc('moderate_proposal', { p_id: p.id, p_action: 'approve', p_reason: null })); reload(); onBack(); }, 'Lieu publié');
+  const photoKey = photos.map((ph) => ph.storage_path).join('|');
+  const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      const entries = await Promise.all(photos.map(async (ph) => {
+        if (ph.storage_path.startsWith('proposals/')) {
+          const { data, error } = await sb.storage.from('proposal-photos').createSignedUrl(ph.storage_path, 300);
+          return [ph.storage_path, error ? '' : data.signedUrl] as const;
+        }
+        return [ph.storage_path, sb.storage.from('place-photos').getPublicUrl(ph.storage_path).data.publicUrl] as const;
+      }));
+      if (!active) return;
+      const next: Record<string, string> = {};
+      for (const [path, value] of entries) if (value) next[path] = value;
+      setPhotoUrls(next);
+    };
+    void load();
+    return () => { active = false; };
+  }, [photoKey, sb]);
+  const url = (path: string) => photoUrls[path] ?? '';
+  const approve = () => run(async () => {
+    const copied: { oldPath: string; oldThumb: string; newPath: string; newThumb: string }[] = [];
+    let pathsPromoted = false;
+    try {
+      for (const ph of photos.filter((item) => item.storage_path.startsWith('proposals/'))) {
+        const oldPath = ph.storage_path;
+        const oldThumb = oldPath.replace(/\\.jpg$/i, '_t.jpg');
+        const [main, thumb] = await Promise.all([
+          sb.storage.from('proposal-photos').download(oldPath),
+          sb.storage.from('proposal-photos').download(oldThumb),
+        ]);
+        if (main.error || !main.data) throw new Error(main.error?.message ?? 'Photo originale introuvable.');
+        if (thumb.error || !thumb.data) throw new Error(thumb.error?.message ?? 'Vignette introuvable.');
+        const newPath = `${p.id}/${crypto.randomUUID()}.jpg`;
+        const newThumb = newPath.replace(/\\.jpg$/i, '_t.jpg');
+        copied.push({ oldPath, oldThumb, newPath, newThumb });
+        check(await sb.storage.from('place-photos').upload(newPath, main.data, { contentType: 'image/jpeg', upsert: false }));
+        check(await sb.storage.from('place-photos').upload(newThumb, thumb.data, { contentType: 'image/jpeg', upsert: false }));
+      }
+      if (copied.length) {
+        check(await sb.rpc('promote_proposal_photo_paths', {
+          p_place: p.id,
+          p_old_paths: copied.map((item) => item.oldPath),
+          p_new_paths: copied.map((item) => item.newPath),
+        }));
+        pathsPromoted = true;
+      }
+      check(await sb.rpc('moderate_proposal', { p_id: p.id, p_action: 'approve', p_reason: null }));
+    } catch (error) {
+      let safeToRemovePublicCopies = !pathsPromoted;
+      if (pathsPromoted) {
+        const rollback = await sb.rpc('promote_proposal_photo_paths', {
+          p_place: p.id,
+          p_old_paths: copied.map((item) => item.newPath),
+          p_new_paths: copied.map((item) => item.oldPath),
+        });
+        safeToRemovePublicCopies = !rollback.error;
+        if (rollback.error) console.error('Rollback des photos de proposition impossible', rollback.error);
+      }
+      if (safeToRemovePublicCopies && copied.length) {
+        await sb.storage.from('place-photos').remove(copied.flatMap((item) => [item.newPath, item.newThumb]));
+      }
+      throw error;
+    }
+    if (copied.length) {
+      const { error } = await sb.storage.from('proposal-photos').remove(copied.flatMap((item) => [item.oldPath, item.oldThumb]));
+      if (error) console.warn('Nettoyage des photos privées à terminer', error);
+    }
+    reload();
+    onBack();
+  }, 'Lieu publié');
   const requestChanges = () => run(async () => {
     if (reason.trim().length < 3) throw new Error('Précisez les corrections attendues (3 caractères minimum).');
     check(await sb.rpc('moderate_proposal', { p_id: p.id, p_action: 'request_changes', p_reason: reason.trim() }));
