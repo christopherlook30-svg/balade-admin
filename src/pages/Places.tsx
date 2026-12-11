@@ -203,9 +203,16 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
       const name = crypto.randomUUID();
       const bucket = rights ? 'place-photos' : 'proposal-photos';
       const path = rights ? `${f.id}/${name}.jpg` : `moderation/${f.id}/${name}.jpg`;
+      const paths = [path, thumbPath(path)];
       check(await sb.storage.from(bucket).upload(path, blob, { contentType: 'image/jpeg', upsert: false }));
-      check(await sb.storage.from(bucket).upload(thumbPath(path), thumb, { contentType: 'image/jpeg', upsert: false }));
-      check(await sb.from('place_photos').insert({ place_id: f.id, storage_path: path, credit: credit.trim() || null, rights_confirmed: rights, sort: (photos.data?.length ?? 0) }));
+      try {
+        check(await sb.storage.from(bucket).upload(thumbPath(path), thumb, { contentType: 'image/jpeg', upsert: false }));
+        const inserted = await sb.from('place_photos').insert({ place_id: f.id, storage_path: path, credit: credit.trim() || null, rights_confirmed: rights, sort: (photos.data?.length ?? 0) });
+        if (inserted.error) throw new Error(inserted.error.message);
+      } catch (error) {
+        await sb.storage.from(bucket).remove(paths);
+        throw error;
+      }
       photos.reload();
     }, 'Photo ajoutée');
   };
@@ -232,13 +239,17 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
       const oldThumb = thumbPath(p.storage_path);
       const thumb = await sb.storage.from(sourceBucket).download(oldThumb);
       const nextPath = `${f.id}/${crypto.randomUUID()}-${fileName}`;
-      check(await sb.storage.from('place-photos').upload(nextPath, source.data, { contentType: photoMime(p.storage_path), upsert: false }));
-      if (!thumb.error && thumb.data) check(await sb.storage.from('place-photos').upload(thumbPath(nextPath), thumb.data, { contentType: photoMime(oldThumb), upsert: false }));
-      const updated = await sb.from('place_photos').update({ storage_path: nextPath, rights_confirmed: true }).eq('id', p.id);
-      if (updated.error) {
-        await sb.storage.from('place-photos').remove([nextPath, thumbPath(nextPath)]);
-        throw new Error(updated.error.message);
+      const uploaded = [nextPath, thumbPath(nextPath)];
+      try {
+        check(await sb.storage.from('place-photos').upload(nextPath, source.data, { contentType: photoMime(p.storage_path), upsert: false }));
+        if (!thumb.error && thumb.data) check(await sb.storage.from('place-photos').upload(thumbPath(nextPath), thumb.data, { contentType: photoMime(oldThumb), upsert: false }));
+        const updated = await sb.from('place_photos').update({ storage_path: nextPath, rights_confirmed: true }).eq('id', p.id);
+        if (updated.error) throw new Error(updated.error.message);
+      } catch (error) {
+        await sb.storage.from('place-photos').remove(uploaded);
+        throw error;
       }
+      // Le fichier source est supprimé seulement après que la référence publique est enregistrée.
       await sb.storage.from(sourceBucket).remove([p.storage_path, oldThumb]);
     } else {
       // Retirer les droits retire aussi le fichier public : un simple booléen ne protège pas un bucket public.
@@ -247,18 +258,24 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
       const oldThumb = thumbPath(p.storage_path);
       const thumb = await sb.storage.from('place-photos').download(oldThumb);
       const nextPath = `moderation/${f.id}/${crypto.randomUUID()}-${fileName}`;
-      check(await sb.storage.from('proposal-photos').upload(nextPath, source.data, { contentType: photoMime(p.storage_path), upsert: false }));
-      if (!thumb.error && thumb.data) check(await sb.storage.from('proposal-photos').upload(thumbPath(nextPath), thumb.data, { contentType: photoMime(oldThumb), upsert: false }));
+      const privateCopies = [nextPath, thumbPath(nextPath)];
+      try {
+        check(await sb.storage.from('proposal-photos').upload(nextPath, source.data, { contentType: photoMime(p.storage_path), upsert: false }));
+        if (!thumb.error && thumb.data) check(await sb.storage.from('proposal-photos').upload(thumbPath(nextPath), thumb.data, { contentType: photoMime(oldThumb), upsert: false }));
+      } catch (error) {
+        await sb.storage.from('proposal-photos').remove(privateCopies);
+        throw error;
+      }
       const removed = await sb.storage.from('place-photos').remove([p.storage_path, oldThumb]);
       if (removed.error) {
-        await sb.storage.from('proposal-photos').remove([nextPath, thumbPath(nextPath)]);
+        await sb.storage.from('proposal-photos').remove(privateCopies);
         throw new Error(removed.error.message);
       }
       const updated = await sb.from('place_photos').update({ storage_path: nextPath, rights_confirmed: false }).eq('id', p.id);
       if (updated.error) {
         await sb.storage.from('place-photos').upload(p.storage_path, source.data, { contentType: photoMime(p.storage_path), upsert: true });
         if (!thumb.error && thumb.data) await sb.storage.from('place-photos').upload(oldThumb, thumb.data, { contentType: photoMime(oldThumb), upsert: true });
-        await sb.storage.from('proposal-photos').remove([nextPath, thumbPath(nextPath)]);
+        await sb.storage.from('proposal-photos').remove(privateCopies);
         throw new Error(updated.error.message);
       }
     }
