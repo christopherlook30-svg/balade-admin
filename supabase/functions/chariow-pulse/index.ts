@@ -2,6 +2,7 @@
 // dédoublonnée, puis la vente est RELUE chez Chariow avant toute activation : le contenu reçu n'est jamais cru tel quel.
 // « Verify JWT » doit être désactivé pour cette fonction (Chariow n'a pas de jeton Supabase).
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { isTerminalDeliveryOutcome } from './delivery.ts';
 
 const API = 'https://api.chariow.com/v1';
 const FCFA = ['XAF', 'XOF']; // même monnaie, deux codes
@@ -72,8 +73,7 @@ Deno.serve(async (req) => {
   // Une livraison interrompue après l'enregistrement (outcome=received), ou
   // traitée trop tôt (processed:awaiting_payment), doit pouvoir être rejouée.
   // Seuls les résultats terminaux sont considérés comme des doublons définitifs.
-  const terminal = new Set(['processed:completed', 'processed:mismatch', 'processed:failed', 'processed:abandoned', 'processed:unknown', 'ignored']);
-  if (prev && terminal.has(String(prev.outcome))) return ok('duplicate');
+  if (prev && isTerminalDeliveryOutcome(prev.outcome)) return ok('duplicate');
   await admin.from('chariow_deliveries').upsert({ delivery_id: deliveryId, event, sale_id: saleId || null, outcome: 'received' });
 
   let outcome = 'ignored';
