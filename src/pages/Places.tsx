@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { can } from '../lib/permissions.ts';
 import { compressImage } from '../lib/image.ts';
 import { parseLatLng, validatePlace, type PlaceForm } from '../lib/validate.ts';
@@ -158,6 +158,26 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
   const photos = useLoad(async () => (f.id ? ((must(await sb.from('place_photos').select('id,storage_path,credit,rights_confirmed,source_url,license,license_url').eq('place_id', f.id).order('sort')) as Photo[] | null) ?? []) : []), [f.id]);
   const [credit, setCredit] = useState('');
   const [rights, setRights] = useState(false);
+  const photoKey = (photos.data ?? []).map((p) => p.storage_path).join('|');
+  const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      const entries = await Promise.all((photos.data ?? []).map(async (p) => {
+        if (p.storage_path.startsWith('moderation/') || p.storage_path.startsWith('proposals/')) {
+          const { data, error } = await sb.storage.from('proposal-photos').createSignedUrl(p.storage_path, 300);
+          return [p.storage_path, error ? '' : data.signedUrl] as const;
+        }
+        return [p.storage_path, publicUrl(sb, 'place-photos', p.storage_path)] as const;
+      }));
+      if (!active) return;
+      const next: Record<string, string> = {};
+      for (const [path, value] of entries) if (value) next[path] = value;
+      setPhotoUrls(next);
+    };
+    void load();
+    return () => { active = false; };
+  }, [photoKey, sb]);
 
   const save = async () => {
     const form = toForm(f);
@@ -186,19 +206,66 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
       const blob = await compressImage(file);
       const thumb = await compressImage(file, 480, 0.7); // vignette légère pour les listes de l'app
       const name = crypto.randomUUID();
-      const path = `${f.id}/${name}.jpg`;
-      check(await sb.storage.from('place-photos').upload(path, blob, { contentType: 'image/jpeg' }));
-      check(await sb.storage.from('place-photos').upload(`${f.id}/${name}_t.jpg`, thumb, { contentType: 'image/jpeg' }));
-      check(await sb.from('place_photos').insert({ place_id: f.id, storage_path: path, credit: credit.trim() || null, rights_confirmed: rights, sort: (photos.data?.length ?? 0) }));
+      const bucket = rights ? 'place-photos' : 'proposal-photos';
+      const path = rights ? `${f.id}/${name}.jpg` : `moderation/${f.id}/${name}.jpg`;
+      const thumbPath = path.replace(/\.jpg$/i, '_t.jpg');
+      const uploaded: string[] = [];
+      try {
+        check(await sb.storage.from(bucket).upload(path, blob, { contentType: 'image/jpeg' }));
+        uploaded.push(path);
+        check(await sb.storage.from(bucket).upload(thumbPath, thumb, { contentType: 'image/jpeg' }));
+        uploaded.push(thumbPath);
+        check(await sb.from('place_photos').insert({ place_id: f.id, storage_path: path, credit: credit.trim() || null, rights_confirmed: rights, sort: (photos.data?.length ?? 0) }));
+      } catch (error) {
+        if (uploaded.length) await sb.storage.from(bucket).remove(uploaded);
+        throw error;
+      }
       photos.reload();
-    }, 'Photo ajoutée');
+    }, rights ? 'Photo ajoutée et publiée' : 'Photo ajoutée en attente de confirmation des droits');
   };
   const removePhoto = (p: Photo) => run(async () => {
-    check(await sb.storage.from('place-photos').remove([p.storage_path, p.storage_path.replace(/\.jpg$/i, '_t.jpg')]));
+    const bucket = p.storage_path.startsWith('moderation/') || p.storage_path.startsWith('proposals/') ? 'proposal-photos' : 'place-photos';
+    const paths = [p.storage_path];
+    if (/\.jpg$/i.test(p.storage_path)) paths.push(p.storage_path.replace(/\.jpg$/i, '_t.jpg'));
+    check(await sb.storage.from(bucket).remove(paths));
     check(await sb.from('place_photos').delete().eq('id', p.id));
     photos.reload();
   }, 'Photo supprimée');
-  const togglePhoto = (p: Photo) => run(async () => { check(await sb.from('place_photos').update({ rights_confirmed: !p.rights_confirmed }).eq('id', p.id)); photos.reload(); }, 'Droits mis à jour');
+  const togglePhoto = (p: Photo) => run(async () => {
+    const isPrivate = p.storage_path.startsWith('moderation/') || p.storage_path.startsWith('proposals/');
+    if (!p.rights_confirmed && isPrivate) {
+      const source = await sb.storage.from('proposal-photos').download(p.storage_path);
+      if (source.error || !source.data) throw new Error(source.error?.message ?? 'Photo privée introuvable.');
+      const ext = p.storage_path.split('.').pop()?.toLowerCase() || 'jpg';
+      const publicPath = `${f.id}/${crypto.randomUUID()}.${ext}`;
+      check(await sb.storage.from('place-photos').upload(publicPath, source.data, { contentType: source.data.type || 'image/jpeg' }));
+      const updated = await sb.from('place_photos').update({ storage_path: publicPath, rights_confirmed: true }).eq('id', p.id);
+      if (updated.error) {
+        await sb.storage.from('place-photos').remove([publicPath]);
+        throw new Error(updated.error.message);
+      }
+      const oldFiles = [p.storage_path];
+      if (/\.jpg$/i.test(p.storage_path)) oldFiles.push(p.storage_path.replace(/\.jpg$/i, '_t.jpg'));
+      await sb.storage.from('proposal-photos').remove(oldFiles);
+    } else if (p.rights_confirmed && !isPrivate) {
+      const source = await sb.storage.from('place-photos').download(p.storage_path);
+      if (source.error || !source.data) throw new Error(source.error?.message ?? 'Photo publique introuvable.');
+      const ext = p.storage_path.split('.').pop()?.toLowerCase() || 'jpg';
+      const privatePath = `moderation/${f.id}/${crypto.randomUUID()}.${ext}`;
+      check(await sb.storage.from('proposal-photos').upload(privatePath, source.data, { contentType: source.data.type || 'image/jpeg' }));
+      const updated = await sb.from('place_photos').update({ storage_path: privatePath, rights_confirmed: false }).eq('id', p.id);
+      if (updated.error) {
+        await sb.storage.from('proposal-photos').remove([privatePath]);
+        throw new Error(updated.error.message);
+      }
+      const oldFiles = [p.storage_path];
+      if (/\.jpg$/i.test(p.storage_path)) oldFiles.push(p.storage_path.replace(/\.jpg$/i, '_t.jpg'));
+      await sb.storage.from('place-photos').remove(oldFiles);
+    } else {
+      check(await sb.from('place_photos').update({ rights_confirmed: !p.rights_confirmed }).eq('id', p.id));
+    }
+    photos.reload();
+  }, p.rights_confirmed ? 'Photo masquée : droits retirés' : 'Droits confirmés et photo publiée');
   const showPrice = f.basis === 'per_person' || f.basis === 'per_group';
 
   return (
@@ -268,7 +335,7 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
               <Loading s={photos} />
               {(photos.data ?? []).map((p) => (
                 <div className="item" key={p.id}>
-                  <div className="row" style={{ flexWrap: 'nowrap' }}><img className="thumb" src={publicUrl(sb, 'place-photos', p.storage_path)} alt="" /><div className="muted">{p.credit ?? 'Sans crédit'}{p.license && ` · ${p.license}`}{p.source_url && <> · <a href={p.source_url} target="_blank" rel="noreferrer">source ↗</a></>}{p.license_url && <> · <a href={p.license_url} target="_blank" rel="noreferrer">licence ↗</a></>}<br />{p.rights_confirmed ? 'Droits confirmés' : 'Droits NON confirmés (photo masquée)'}</div></div>
+                  <div className="row" style={{ flexWrap: 'nowrap' }}><img className="thumb" src={photoUrls[p.storage_path] ?? ''} alt="" /><div className="muted">{p.credit ?? 'Sans crédit'}{p.license && ` · ${p.license}`}{p.source_url && <> · <a href={p.source_url} target="_blank" rel="noreferrer">source ↗</a></>}{p.license_url && <> · <a href={p.license_url} target="_blank" rel="noreferrer">licence ↗</a></>}<br />{p.rights_confirmed ? 'Droits confirmés' : 'Droits NON confirmés (photo masquée)'}</div></div>
                   <div className="row" style={{ flex: '0 0 auto' }}><button onClick={() => void togglePhoto(p)}>{p.rights_confirmed ? 'Retirer droits' : 'Confirmer droits'}</button><button className="danger" onClick={() => void removePhoto(p)}>Supprimer</button></div>
                 </div>
               ))}
