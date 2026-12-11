@@ -73,21 +73,33 @@ function Detail({ p, all, onBack, reload }: { p: Prop; all: Prop[]; onBack: () =
           throw new Error('Chemin de photo de proposition invalide.');
         }
         let sourceBucket = 'proposal-photos';
-        let source = await sb.storage.from(sourceBucket).download(ph.storage_path);
-        if (source.error || !source.data) {
+        let sourceData: Blob | null = null;
+        const privateSource = await sb.storage.from('proposal-photos').download(ph.storage_path);
+        if (!privateSource.error && privateSource.data) sourceData = privateSource.data;
+        if (!sourceData) {
           // Compatibilité avec les propositions créées avant le passage au bucket privé.
           sourceBucket = 'place-photos';
-          source = await sb.storage.from(sourceBucket).download(ph.storage_path);
+          const publicUrl = sb.storage.from('place-photos').getPublicUrl(ph.storage_path).data.publicUrl;
+          const response = await fetch(publicUrl);
+          if (!response.ok) throw new Error('Photo de proposition introuvable.');
+          sourceData = await response.blob();
         }
-        if (source.error || !source.data) throw new Error(source.error?.message ?? 'Photo de proposition introuvable.');
         const destination = `${p.id}/${crypto.randomUUID()}.jpg`;
-        check(await sb.storage.from('place-photos').upload(destination, source.data, { contentType: 'image/jpeg', upsert: false }));
+        check(await sb.storage.from('place-photos').upload(destination, sourceData, { contentType: 'image/jpeg', upsert: false }));
         uploaded.push(destination);
         const oldThumb = ph.storage_path.replace(/(\.[^.]+)$/i, '_t$1');
         const newThumb = destination.replace(/(\.[^.]+)$/i, '_t$1');
-        const thumb = await sb.storage.from(sourceBucket).download(oldThumb);
-        if (!thumb.error && thumb.data) {
-          check(await sb.storage.from('place-photos').upload(newThumb, thumb.data, { contentType: 'image/jpeg', upsert: false }));
+        let thumbData: Blob | null = null;
+        if (sourceBucket === 'proposal-photos') {
+          const thumb = await sb.storage.from('proposal-photos').download(oldThumb);
+          if (!thumb.error && thumb.data) thumbData = thumb.data;
+        } else {
+          const thumbUrl = sb.storage.from('place-photos').getPublicUrl(oldThumb).data.publicUrl;
+          const response = await fetch(thumbUrl);
+          if (response.ok) thumbData = await response.blob();
+        }
+        if (thumbData) {
+          check(await sb.storage.from('place-photos').upload(newThumb, thumbData, { contentType: 'image/jpeg', upsert: false }));
           uploaded.push(newThumb);
         }
         oldPaths.push(ph.storage_path);
