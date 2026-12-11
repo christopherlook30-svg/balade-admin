@@ -70,7 +70,7 @@ function Detail({ p, all, onBack, reload }: { p: Prop; all: Prop[]; onBack: () =
     try {
       for (const ph of photos.filter((item) => item.storage_path.startsWith('proposals/'))) {
         const oldPath = ph.storage_path;
-        const oldThumb = oldPath.replace(/\\.jpg$/i, '_t.jpg');
+        const oldThumb = oldPath.replace(/\.jpg$/i, '_t.jpg');
         const [main, thumb] = await Promise.all([
           sb.storage.from('proposal-photos').download(oldPath),
           sb.storage.from('proposal-photos').download(oldThumb),
@@ -78,7 +78,7 @@ function Detail({ p, all, onBack, reload }: { p: Prop; all: Prop[]; onBack: () =
         if (main.error || !main.data) throw new Error(main.error?.message ?? 'Photo originale introuvable.');
         if (thumb.error || !thumb.data) throw new Error(thumb.error?.message ?? 'Vignette introuvable.');
         const newPath = `${p.id}/${crypto.randomUUID()}.jpg`;
-        const newThumb = newPath.replace(/\\.jpg$/i, '_t.jpg');
+        const newThumb = newPath.replace(/\.jpg$/i, '_t.jpg');
         copied.push({ oldPath, oldThumb, newPath, newThumb });
         check(await sb.storage.from('place-photos').upload(newPath, main.data, { contentType: 'image/jpeg', upsert: false }));
         check(await sb.storage.from('place-photos').upload(newThumb, thumb.data, { contentType: 'image/jpeg', upsert: false }));
