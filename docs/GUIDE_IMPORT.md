@@ -23,8 +23,9 @@ Le téléchargement des images externes ne doit plus être fait depuis le naviga
 - télécharge l'image côté serveur (sans dépendre du CORS du navigateur) ;
 - refuse les redirections, les formats autres que JPEG/PNG/WebP et les fichiers de plus de 12 Mo ;
 - limite les hôtes d'image à `upload.wikimedia.org`, `images.unsplash.com`, `images.pexels.com` et `images.pexels-cdn.com` pour éviter qu'une URL arbitraire ne serve à accéder à des ressources internes ;
-- stocke l'image dans le bucket `place-photos`, puis enregistre ses métadonnées dans `place_photos` ;
-- supprime le fichier si l'insertion des métadonnées échoue.
+- stocke d'abord l'image dans le bucket privé `proposal-photos`, sous `moderation/{placeId}/...`, puis enregistre ses métadonnées dans `place_photos` avec `rights_confirmed = false` ;
+- supprime le fichier privé si l'insertion des métadonnées échoue ;
+- ne rend jamais une photo publique au moment de l'import.
 
 ### Déploiement requis
 
@@ -36,14 +37,30 @@ supabase functions deploy import-place-photo
 
 La fonction utilise les variables Supabase disponibles dans l'environnement Edge (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`). La clé service_role reste exclusivement côté serveur et ne doit jamais être ajoutée aux variables Vite ni au navigateur. La migration `0002_admin.sql` doit déjà avoir créé le bucket public `place-photos`.
 
-Après déploiement, une photo transférée est toujours créée avec `rights_confirmed = false` : elle reste invisible du public jusqu'à validation manuelle dans « Lieux ». En cas d'échec, le bilan d'import affiche désormais l'erreur de transfert en rouge ; le lieu reste importé en brouillon, sans photo.
+Après déploiement, une photo transférée est toujours créée avec `rights_confirmed = false` et reste dans le bucket privé `proposal-photos`. Dans « Lieux », un administrateur peut examiner l'aperçu privé puis confirmer les droits : le fichier et sa vignette sont copiés vers `place-photos`, et le chemin en base est mis à jour. Si les droits sont retirés, le fichier est replacé dans le bucket privé avant de repasser à `rights_confirmed = false`. Les suppressions nettoient le fichier et sa vignette dans le bon bucket.
+
+En cas d'échec de transfert, le bilan d'import affiche l'erreur en rouge ; le lieu reste importé en brouillon, sans photo publique. Le service utilise la clé `service_role` exclusivement côté Edge Function pour les opérations Storage protégées ; elle ne doit jamais être ajoutée aux variables Vite ni au navigateur.
 
 **Important :** les images d'autres hébergeurs doivent d'abord être ajoutées explicitement à la liste blanche de la fonction après examen de leur sécurité. Une prévisualisation visible dans le navigateur ne garantit pas que le serveur puisse télécharger l'image.
 
-## Déploiement
-1. Appliquer `supabase/migrations/0010_import_lieux.sql` (SQL Editor ou `supabase db push`).
-2. Aucune Edge Function ni variable d'environnement nouvelle : l'import utilise la clé « anon » et la session de l'administrateur. La clé `service_role` n'est jamais utilisée dans le navigateur.
-3. Reconstruire et déployer l'admin comme d'habitude (`npm run build`).
+## État du déploiement (12 décembre 2026)
+
+- Bucket `place-photos` : public, réservé aux photos dont les droits ont été confirmés.
+- Bucket `proposal-photos` : privé, utilisé pour les photos en attente et les photos de propositions.
+- Edge Function `import-place-photo` : active en version 6, `verify_jwt = true`.
+- La PR Admin #9 a été fusionnée ; la CI (tests/build/lint) et le déploiement GitHub Pages ont réussi.
+- Les politiques Storage et la fonction SQL de promotion des photos doivent rester en place. Ne pas rétablir l'ancien flux qui envoyait directement les photos importées dans `place-photos`.
+
+La fonction Edge utilise `SUPABASE_URL`, `SUPABASE_ANON_KEY` et `SUPABASE_SERVICE_ROLE_KEY` côté serveur. La clé `service_role` n'est jamais exposée dans le bundle Vite.
+
+## Test de recette à réaliser dans l'interface
+
+1. Importer un lieu de test avec une photo admissible (source HTTPS, licence et auteur vérifiables).
+2. Contrôler que le lieu est en brouillon, que la ligne photo a `rights_confirmed = false` et que le fichier se trouve dans `proposal-photos`, pas dans `place-photos`.
+3. Ouvrir la fiche dans « Lieux » : l'aperçu doit fonctionner via une URL signée, sans rendre le fichier public.
+4. Confirmer les droits : vérifier que le fichier et la vignette sont copiés dans `place-photos`, que le chemin de la ligne est mis à jour et que `rights_confirmed = true`.
+5. Retirer les droits : vérifier que le fichier public est supprimé, qu'une copie privée existe et que `rights_confirmed = false`.
+6. Supprimer la photo : vérifier le nettoyage du fichier et de la vignette dans le bucket approprié.
 
 ## Cette correction
 Aucune nouvelle migration : `rights_confirmed` existe déjà (défaut `false`). Rien n'a été appliqué sur Supabase.
