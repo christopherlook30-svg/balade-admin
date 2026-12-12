@@ -62,6 +62,8 @@ La fonction Edge utilise `SUPABASE_URL`, `SUPABASE_ANON_KEY` et `SUPABASE_SERVIC
 5. Retirer les droits : vérifier que le fichier public est supprimé, qu'une copie privée existe et que `rights_confirmed = false`.
 6. Supprimer la photo : vérifier le nettoyage du fichier et de la vignette dans le bucket approprié.
 
-## Cette correction
-Aucune nouvelle migration : `rights_confirmed` existe déjà (défaut `false`). Rien n'a été appliqué sur Supabase.
-Tester : `npm test` (aucune connexion nécessaire), puis importer 2-3 lieux sur un projet Supabase de test et contrôler dans « Lieux » que le statut est « Brouillon » et les droits photo « NON confirmés ».
+## Migrations et historique
+
+La table `place_photos` et le champ `rights_confirmed` existaient déjà. Le bucket privé `proposal-photos`, ses politiques Storage et la RPC transactionnelle de promotion des photos sont gérés par les migrations du dépôt mobile `christopherlook30-svg/bonplan` (`supabase/migrations/`) et figurent dans l'historique du projet Supabase de production. La migration `0010_import_lieux.sql` est également déjà appliquée. La PR Admin #9 apporte le code d'interface et le flux de modération ; elle ne demande pas de réappliquer ces migrations.
+
+Ne pas appliquer une migration ancienne une seconde fois et ne pas supprimer le bucket privé ou les politiques associées. Pour une nouvelle base de test, utiliser les migrations versionnées du dépôt mobile dans l'ordre, puis vérifier les buckets et politiques avec `docs/ETAT_PROJET.md`.
