@@ -10,6 +10,21 @@ interface Row { id: string; name: string; city: string; neighborhood: string | n
 interface Photo { id: string; storage_path: string; credit: string | null; rights_confirmed: boolean; source_url?: string | null; license?: string | null; license_url?: string | null }
 type Status = PlaceForm['status'];
 const STATUS: Record<string, string> = { draft: 'Brouillon', pending: 'En attente', published: 'Publié', archived: 'Archivé' };
+function PhotoPreview({ sb, photo }: { sb: ReturnType<typeof useApp>['sb']; photo: Photo }) {
+  const image = useLoad(async () => {
+    if (photo.storage_path.startsWith('moderation/') || photo.storage_path.startsWith('proposals/')) {
+      const signed = await sb.storage.from('proposal-photos').createSignedUrl(photo.storage_path, 3600);
+      if (!signed.error && signed.data?.signedUrl) return signed.data.signedUrl;
+    }
+    return publicUrl(sb, 'place-photos', photo.storage_path);
+  }, [photo.storage_path]);
+  return image.data
+    ? <img className="thumb" src={image.data} alt="Photo du lieu" />
+    : <span className="muted">Chargement de la photo…</span>;
+}
+const thumbPath = (path: string) => path.replace(/(\.[^./]+)$/i, '_t$1');
+const photoMime = (path: string) => path.toLowerCase().endsWith('.png') ? 'image/png' : path.toLowerCase().endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+
 
 interface F {
   id: string | null; name: string; description: string; category_id: string; city: string; neighborhood: string; address: string;
@@ -184,21 +199,102 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
     if (!file || !f.id) return;
     await run(async () => {
       const blob = await compressImage(file);
-      const thumb = await compressImage(file, 480, 0.7); // vignette légère pour les listes de l'app
+      const thumb = await compressImage(file, 480, 0.7);
       const name = crypto.randomUUID();
-      const path = `${f.id}/${name}.jpg`;
-      check(await sb.storage.from('place-photos').upload(path, blob, { contentType: 'image/jpeg' }));
-      check(await sb.storage.from('place-photos').upload(`${f.id}/${name}_t.jpg`, thumb, { contentType: 'image/jpeg' }));
-      check(await sb.from('place_photos').insert({ place_id: f.id, storage_path: path, credit: credit.trim() || null, rights_confirmed: rights, sort: (photos.data?.length ?? 0) }));
+      const bucket = rights ? 'place-photos' : 'proposal-photos';
+      const path = rights ? `${f.id}/${name}.jpg` : `moderation/${f.id}/${name}.jpg`;
+      const paths = [path, thumbPath(path)];
+      check(await sb.storage.from(bucket).upload(path, blob, { contentType: 'image/jpeg', upsert: false }));
+      try {
+        check(await sb.storage.from(bucket).upload(thumbPath(path), thumb, { contentType: 'image/jpeg', upsert: false }));
+        const inserted = await sb.from('place_photos').insert({ place_id: f.id, storage_path: path, credit: credit.trim() || null, rights_confirmed: rights, sort: (photos.data?.length ?? 0) });
+        if (inserted.error) throw new Error(inserted.error.message);
+      } catch (error) {
+        await sb.storage.from(bucket).remove(paths);
+        throw error;
+      }
       photos.reload();
     }, 'Photo ajoutée');
   };
   const removePhoto = (p: Photo) => run(async () => {
-    check(await sb.storage.from('place-photos').remove([p.storage_path, p.storage_path.replace(/\.jpg$/i, '_t.jpg')]));
+    const bucket = p.storage_path.startsWith('moderation/') || p.storage_path.startsWith('proposals/') ? 'proposal-photos' : 'place-photos';
+    check(await sb.storage.from(bucket).remove([p.storage_path, thumbPath(p.storage_path)]));
     check(await sb.from('place_photos').delete().eq('id', p.id));
     photos.reload();
   }, 'Photo supprimée');
-  const togglePhoto = (p: Photo) => run(async () => { check(await sb.from('place_photos').update({ rights_confirmed: !p.rights_confirmed }).eq('id', p.id)); photos.reload(); }, 'Droits mis à jour');
+  const togglePhoto = (p: Photo) => run(async () => {
+    const privatePath = p.storage_path.startsWith('moderation/') || p.storage_path.startsWith('proposals/');
+    const fileName = p.storage_path.split('/').pop();
+    if (!f.id || !fileName) throw new Error('Chemin de photo invalide.');
+
+    if (!p.rights_confirmed) {
+      // Une photo en attente est copiée vers le bucket public uniquement après confirmation.
+      let sourceBucket = 'proposal-photos';
+      let sourceData: Blob | null = null;
+      if (privatePath) {
+        const privateSource = await sb.storage.from('proposal-photos').download(p.storage_path);
+        if (!privateSource.error && privateSource.data) sourceData = privateSource.data;
+      }
+      if (!sourceData) {
+        sourceBucket = 'place-photos';
+        const response = await fetch(publicUrl(sb, 'place-photos', p.storage_path));
+        if (!response.ok) throw new Error('Photo source introuvable.');
+        sourceData = await response.blob();
+      }
+      const oldThumb = thumbPath(p.storage_path);
+      let thumbData: Blob | null = null;
+      if (sourceBucket === 'proposal-photos') {
+        const privateThumb = await sb.storage.from('proposal-photos').download(oldThumb);
+        if (!privateThumb.error && privateThumb.data) thumbData = privateThumb.data;
+      } else {
+        const thumbResponse = await fetch(publicUrl(sb, 'place-photos', oldThumb));
+        if (thumbResponse.ok) thumbData = await thumbResponse.blob();
+      }
+      const nextPath = `${f.id}/${crypto.randomUUID()}-${fileName}`;
+      const uploaded = [nextPath, thumbPath(nextPath)];
+      try {
+        check(await sb.storage.from('place-photos').upload(nextPath, sourceData, { contentType: photoMime(p.storage_path), upsert: false }));
+        if (thumbData) check(await sb.storage.from('place-photos').upload(thumbPath(nextPath), thumbData, { contentType: photoMime(oldThumb), upsert: false }));
+        const updated = await sb.from('place_photos').update({ storage_path: nextPath, rights_confirmed: true }).eq('id', p.id);
+        if (updated.error) throw new Error(updated.error.message);
+      } catch (error) {
+        await sb.storage.from('place-photos').remove(uploaded);
+        throw error;
+      }
+      // Le fichier source est supprimé seulement après que la référence publique est enregistrée.
+      await sb.storage.from(sourceBucket).remove([p.storage_path, oldThumb]);
+    } else {
+      // Retirer les droits retire aussi le fichier public : un simple booléen ne protège pas un bucket public.
+      const response = await fetch(publicUrl(sb, 'place-photos', p.storage_path));
+      if (!response.ok) throw new Error('Photo publique introuvable.');
+      const sourceData = await response.blob();
+      const oldThumb = thumbPath(p.storage_path);
+      const thumbResponse = await fetch(publicUrl(sb, 'place-photos', oldThumb));
+      const thumbData = thumbResponse.ok ? await thumbResponse.blob() : null;
+      const nextPath = `moderation/${f.id}/${crypto.randomUUID()}-${fileName}`;
+      const privateCopies = [nextPath, thumbPath(nextPath)];
+      try {
+        check(await sb.storage.from('proposal-photos').upload(nextPath, sourceData, { contentType: photoMime(p.storage_path), upsert: false }));
+        if (thumbData) check(await sb.storage.from('proposal-photos').upload(thumbPath(nextPath), thumbData, { contentType: photoMime(oldThumb), upsert: false }));
+      } catch (error) {
+        await sb.storage.from('proposal-photos').remove(privateCopies);
+        throw error;
+      }
+      const removed = await sb.storage.from('place-photos').remove([p.storage_path, oldThumb]);
+      if (removed.error) {
+        await sb.storage.from('proposal-photos').remove(privateCopies);
+        throw new Error(removed.error.message);
+      }
+      const updated = await sb.from('place_photos').update({ storage_path: nextPath, rights_confirmed: false }).eq('id', p.id);
+      if (updated.error) {
+        await sb.storage.from('place-photos').upload(p.storage_path, sourceData, { contentType: photoMime(p.storage_path), upsert: true });
+        if (thumbData) await sb.storage.from('place-photos').upload(oldThumb, thumbData, { contentType: photoMime(oldThumb), upsert: true });
+        await sb.storage.from('proposal-photos').remove(privateCopies);
+        throw new Error(updated.error.message);
+      }
+    }
+    photos.reload();
+  }, 'Droits mis à jour et stockage sécurisé');
   const showPrice = f.basis === 'per_person' || f.basis === 'per_group';
 
   return (
@@ -268,14 +364,14 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
               <Loading s={photos} />
               {(photos.data ?? []).map((p) => (
                 <div className="item" key={p.id}>
-                  <div className="row" style={{ flexWrap: 'nowrap' }}><img className="thumb" src={publicUrl(sb, 'place-photos', p.storage_path)} alt="" /><div className="muted">{p.credit ?? 'Sans crédit'}{p.license && ` · ${p.license}`}{p.source_url && <> · <a href={p.source_url} target="_blank" rel="noreferrer">source ↗</a></>}{p.license_url && <> · <a href={p.license_url} target="_blank" rel="noreferrer">licence ↗</a></>}<br />{p.rights_confirmed ? 'Droits confirmés' : 'Droits NON confirmés (photo masquée)'}</div></div>
-                  <div className="row" style={{ flex: '0 0 auto' }}><button onClick={() => void togglePhoto(p)}>{p.rights_confirmed ? 'Retirer droits' : 'Confirmer droits'}</button><button className="danger" onClick={() => void removePhoto(p)}>Supprimer</button></div>
+                  <div className="row" style={{ flexWrap: 'nowrap' }}><PhotoPreview sb={sb} photo={p} /><div className="muted">{p.credit ?? 'Sans crédit'}{p.license && ` · ${p.license}`}{p.source_url && <> · <a href={p.source_url} target="_blank" rel="noreferrer">source ↗</a></>}{p.license_url && <> · <a href={p.license_url} target="_blank" rel="noreferrer">licence ↗</a></>}<br />{p.rights_confirmed ? 'Droits confirmés' : 'Droits NON confirmés (photo masquée)'}</div></div>
+                  <div className="row" style={{ flex: '0 0 auto' }}><button onClick={() => void togglePhoto(p)}>{p.rights_confirmed ? 'Retirer du public' : 'Confirmer droits'}</button><button className="danger" onClick={() => void removePhoto(p)}>Supprimer</button></div>
                 </div>
               ))}
               <Field label="Crédit / auteur de la photo"><input value={credit} onChange={(e) => setCredit(e.target.value)} /></Field>
               <label><input type="checkbox" style={{ width: 'auto' }} checked={rights} onChange={(e) => setRights(e.target.checked)} /> Je détiens les droits (ou l'autorisation) de publier cette photo</label>
               <p><input type="file" accept="image/*" onChange={(e) => void upload(e.target.files?.[0])} /></p>
-              <p className="muted">Les photos sont réduites automatiquement (1600 px) pour les connexions lentes. Sans droits confirmés, elles ne sont pas montrées au public.</p>
+              <p className="muted">Les photos sont réduites automatiquement pour les connexions lentes. Sans droits confirmés, elles restent dans le stockage privé ; la confirmation les publie. Retirer les droits retire le fichier public et le replace en privé.</p>
             </>
           )}
         </div>

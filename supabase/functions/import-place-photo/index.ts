@@ -124,8 +124,9 @@ Deno.serve(async (req) => {
   let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
 
-  const path = `${body.placeId}/${crypto.randomUUID()}.${ext}`;
-  const { error: uploadError } = await admin.storage.from("place-photos").upload(path, bytes, { contentType: mime, upsert: false });
+  // Toute photo importée reste privée jusqu'à la confirmation explicite de ses droits.
+  const path = `moderation/${body.placeId}/${crypto.randomUUID()}.${ext}`;
+  const { error: uploadError } = await admin.storage.from("proposal-photos").upload(path, bytes, { contentType: mime, upsert: false });
   if (uploadError) return json(500, { ok: false, error: `Échec Storage : ${uploadError.message}` });
 
   const credit = [body.author?.trim(), body.license?.trim()].filter(Boolean).join(" — ") || null;
@@ -144,7 +145,7 @@ Deno.serve(async (req) => {
     permission_note: permissionConfirmed ? body.permissionNote!.trim() : null,
   });
   if (insertError) {
-    await admin.storage.from("place-photos").remove([path]);
+    await admin.storage.from("proposal-photos").remove([path]);
     return json(500, { ok: false, error: `Photo stockée mais métadonnées refusées : ${insertError.message}` });
   }
 
