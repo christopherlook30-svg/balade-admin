@@ -88,17 +88,35 @@ export function Categories() {
 }
 
 const SETTINGS: { key: string; label: string; kind: 'bool' | 'int' | 'text'; help: string }[] = [
-  { key: 'ads_enabled', label: 'Publicité activée', kind: 'bool', help: 'Interrupteur général : désactivé, plus aucune annonce n\'est montrée.' },
-  { key: 'admob_enabled', label: 'AdMob activé', kind: 'bool', help: 'AdMob s\'affiche quand aucune annonce directe n\'est disponible (bandeau et plein écran). Les comptes Premium n\'en voient jamais.' },
-  { key: 'admob_banner_unit', label: 'AdMob : identifiant du bandeau', kind: 'text', help: 'Format ca-app-pub-1234567890123456/1234567890 (AdMob → Applications → Blocs d\'annonces). Vide = pas de bandeau AdMob.' },
-  { key: 'admob_interstitial_unit', label: 'AdMob : identifiant du plein écran', kind: 'text', help: 'Même format. Affiché selon les mêmes règles que le pop-up (rare, jamais pendant un itinéraire). Vide = désactivé.' },
-  { key: 'popup_max_per_day', label: 'Pop-ups par jour et par personne', kind: 'int', help: 'Recommandé : 1.' },
-  { key: 'popup_grace_days', label: 'Jours sans pop-up après l\'installation', kind: 'int', help: 'Recommandé : 2.' },
-  { key: 'popup_min_places_opened', label: 'Fiches ouvertes avant un pop-up', kind: 'int', help: 'Recommandé : 2.' },
-  { key: 'banner_rotation_seconds', label: 'Rotation du bandeau (secondes)', kind: 'int', help: 'Recommandé : 10.' },
-  { key: 'latest_version', label: "Mise à jour de l'app : dernière version", kind: 'text', help: 'Format 1.2.3. Les utilisateurs ayant une version plus ancienne voient un avertissement.' },
-  { key: 'download_url', label: 'Mise à jour : lien de téléchargement', kind: 'text', help: 'Lien https de l\'APK (voir le guide de publication). Vide = aucun avertissement.' },
-  { key: 'release_notes', label: 'Mise à jour : nouveautés (200 caractères)', kind: 'text', help: 'Court texte affiché sous l\'avertissement.' },
+  { key: 'ads_enabled', label: 'Publicité activée', kind: 'bool', help: 'Interrupteur général : désactive toutes les publicités.' },
+  { key: 'admob_enabled', label: 'AdMob activé', kind: 'bool', help: 'AdMob sert de solution de secours après les annonces directes.' },
+  { key: 'ads_test_mode', label: 'Mode test AdMob', kind: 'bool', help: 'Utilise les identifiants de test Google, même dans une build installée. À désactiver seulement après validation.' },
+  { key: 'admob_banner_enabled', label: 'Autoriser les bannières AdMob', kind: 'bool', help: 'Bandeau adaptatif dans Découverte et Favoris.' },
+  { key: 'admob_banner_unit', label: 'Identifiant AdMob · Bannière', kind: 'text', help: 'ca-app-pub-…/… ; vide = aucun bandeau AdMob.' },
+  { key: 'banner_rotation_seconds', label: 'Rotation des bannières directes (secondes)', kind: 'int', help: 'Recommandé : 10 secondes.' },
+  { key: 'admob_interstitial_enabled', label: 'Autoriser les interstitiels classiques', kind: 'bool', help: 'Plein écran à une transition naturelle, sous les limites ci-dessous.' },
+  { key: 'admob_interstitial_unit', label: 'Identifiant AdMob · Interstitiel', kind: 'text', help: 'ca-app-pub-…/… ; identifiant distinct de la bannière.' },
+  { key: 'popup_max_per_day', label: 'Interstitiels classiques maximum par jour', kind: 'int', help: 'Plafond quotidien par personne.' },
+  { key: 'popup_max_per_session', label: 'Interstitiels classiques maximum par session', kind: 'int', help: 'Nombre maximum de pop-ups pendant une même session. Recommandé : 2.' },
+  { key: 'popup_grace_days', label: 'Jours de grâce après installation', kind: 'int', help: 'Recommandé : 2 jours sans interstitiel.' },
+  { key: 'popup_min_places_opened', label: 'Fiches de lieux ouvertes avant interstitiel', kind: 'int', help: 'Recommandé : 2 fiches.' },
+  { key: 'admob_native_enabled', label: 'Autoriser les annonces natives AdMob', kind: 'bool', help: 'Affiche une carte publicitaire native entre les lieux si aucune annonce directe de liste ne prend cet emplacement.' },
+  { key: 'admob_native_unit', label: 'Identifiant AdMob · Native', kind: 'text', help: 'Bloc Native Advanced créé dans AdMob.' },
+  { key: 'native_every', label: 'Une annonce native toutes les X fiches', kind: 'int', help: 'Valeur recommandée : 6. Minimum 3 pour éviter de surcharger la liste.' },
+  { key: 'admob_rewarded_enabled', label: 'Autoriser les vidéos récompensées', kind: 'bool', help: 'Format volontaire : l’utilisateur choisit de regarder la vidéo pour obtenir un bonus.' },
+  { key: 'admob_rewarded_unit', label: 'Identifiant AdMob · Vidéo récompensée', kind: 'text', help: 'Bloc Rewarded distinct.' },
+  { key: 'rewarded_daily_limit', label: 'Vidéos récompensées maximum par jour', kind: 'int', help: 'Limite par appareil/utilisateur à respecter dans le parcours de récompense.' },
+  { key: 'admob_app_open_enabled', label: 'Autoriser App Open', kind: 'bool', help: 'Affichage uniquement sur écran de chargement ou retour au premier plan, jamais au milieu d’un écran en cours.' },
+  { key: 'admob_app_open_unit', label: 'Identifiant AdMob · App Open', kind: 'text', help: 'Bloc App Open distinct.' },
+  { key: 'app_open_grace_days', label: 'Jours de grâce avant App Open', kind: 'int', help: 'Recommandé : 2 jours après installation.' },
+  { key: 'app_open_min_launches', label: 'Ouvertures minimum avant App Open', kind: 'int', help: 'Recommandé : 3 lancements.' },
+  { key: 'app_open_cooldown_hours', label: 'Délai minimum entre App Open (heures)', kind: 'int', help: 'Recommandé : 4 heures.' },
+  { key: 'admob_rewarded_interstitial_enabled', label: 'Autoriser les interstitiels récompensés', kind: 'bool', help: 'À une transition : écran explicatif avec récompense et choix Regarder / Passer avant toute diffusion.' },
+  { key: 'admob_rewarded_interstitial_unit', label: 'Identifiant AdMob · Rewarded Interstitial', kind: 'text', help: 'Bloc Rewarded Interstitial distinct.' },
+  { key: 'rewarded_interstitial_max_per_day', label: 'Rewarded Interstitial maximum par jour', kind: 'int', help: 'Recommandé : 1. La récompense ne doit être accordée qu’après le callback EARNED_REWARD.' },
+  { key: 'latest_version', label: "Mise à jour de l'app : dernière version", kind: 'text', help: 'Format 1.2.3.' },
+  { key: 'download_url', label: 'Mise à jour : lien de téléchargement', kind: 'text', help: 'Lien https de l’APK.' },
+  { key: 'release_notes', label: 'Mise à jour : nouveautés', kind: 'text', help: '200 caractères maximum.' },
 ];
 export function Settings() {
   const { sb } = useApp();
@@ -115,27 +133,29 @@ export function Settings() {
       if (v === undefined) continue;
       if (s.kind === 'text') {
         const t = String(v).trim();
+        if (s.key.endsWith('_unit') && t !== '' && !/^ca-app-pub-\d+\/\d+$/.test(t)) throw new Error(`Identifiant invalide pour « ${s.label} ».`);
         if (s.key === 'latest_version' && !/^\d+\.\d+\.\d+$/.test(t)) throw new Error('La version doit ressembler à 1.2.3.');
-        if (s.key === 'download_url' && t !== '' && !/^https:\/\/\S+$/i.test(t)) throw new Error('Le lien de téléchargement doit commencer par https://');
-        if (s.key.startsWith('admob_') && t !== '' && !/^ca-app-pub-\d+\/\d+$/.test(t)) throw new Error('Identifiant AdMob invalide : il doit ressembler à ca-app-pub-1234567890123456/1234567890.');
+        if (s.key === 'download_url' && t !== '' && !/^https:\/\/\S+$/i.test(t)) throw new Error('Le lien doit commencer par https://');
         if (s.key === 'release_notes' && t.length > 200) throw new Error('Les nouveautés ne doivent pas dépasser 200 caractères.');
         check(await sb.from('app_settings').upsert({ key: s.key, value: t, updated_at: new Date().toISOString() }, { onConflict: 'key' }));
         continue;
       }
-      if (s.kind === 'int' && !(Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 1000)) throw new Error(`« ${s.label} » doit être un entier entre 0 et 1000.`);
-      check(await sb.from('app_settings').upsert({ key: s.key, value: s.kind === 'int' ? Number(v) : Boolean(v), updated_at: new Date().toISOString() }, { onConflict: 'key' }));
+      const n = Number(v);
+      if (s.kind === 'int' && !(Number.isInteger(n) && n >= 0 && n <= 1000)) throw new Error(`« ${s.label} » doit être un entier entre 0 et 1000.`);
+      check(await sb.from('app_settings').upsert({ key: s.key, value: s.kind === 'int' ? n : Boolean(v), updated_at: new Date().toISOString() }, { onConflict: 'key' }));
     }
     setDraft({});
     list.reload();
-  }, 'Réglages enregistrés');
+  }, 'Réglages publicitaires enregistrés');
   return (
     <>
       <h1>Réglages</h1>
       <Loading s={list} />
       {list.data && (
         <div className="card">
+          <h2>Publicités et AdMob</h2>
           {SETTINGS.map((s) => (
-            <div key={s.key}>
+            <div key={s.key} style={{ padding: '8px 0', borderBottom: '1px solid var(--line)' }}>
               {s.kind === 'text'
                 ? <Field label={s.label}><input value={String(val(s.key) ?? '')} onChange={(e) => setDraft({ ...draft, [s.key]: e.target.value })} /></Field>
                 : s.kind === 'bool'
@@ -144,7 +164,8 @@ export function Settings() {
               <div className="muted">{s.help}</div>
             </div>
           ))}
-          <p><button className="primary" onClick={() => void save()}>Enregistrer</button></p>
+          <p><button className="primary" onClick={() => void save()}>Enregistrer les réglages</button></p>
+          <p className="muted">L’App ID Android (format ca-app-pub-…~…) est intégré à la compilation via la variable d’environnement EAS/GitHub ADMOB_ANDROID_APP_ID. Il ne peut pas être changé depuis ces réglages. La page « Diagnostic publicitaire » dans Balade affiche l’App ID réellement compilé.</p>
         </div>
       )}
     </>
