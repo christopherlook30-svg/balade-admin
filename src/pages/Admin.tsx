@@ -151,9 +151,9 @@ export function Settings() {
       if (v === undefined) continue;
       if (s.kind === 'text') {
         const t = String(v).trim();
-        if (s.key === 'latest_version' && t !== '' && !/^\\d+\\.\\d+\\.\\d+$/.test(t)) throw new Error('La version doit ressembler à 1.2.3.');
-        if (s.key === 'download_url' && t !== '' && !/^https:\\/\\/\\S+$/i.test(t)) throw new Error('Le lien de téléchargement doit commencer par https://');
-        if (s.key.startsWith('admob_') && t !== '' && !/^ca-app-pub-\\d+\\/\\d+$/.test(t)) throw new Error('Identifiant AdMob invalide : vérifiez le format ca-app-pub-…/….');
+        if (s.key === 'latest_version' && t !== '' && !/^\d+\.\d+\.\d+$/.test(t)) throw new Error('La version doit ressembler à 1.2.3.');
+        if (s.key === 'download_url' && t !== '' && !/^https:\/\/\S+$/i.test(t)) throw new Error('Le lien de téléchargement doit commencer par https://');
+        if (s.key.startsWith('admob_') && t !== '' && !/^ca-app-pub-\d+\/\d+$/.test(t)) throw new Error('Identifiant AdMob invalide : vérifiez le format ca-app-pub-…/….');
         if (s.key === 'release_notes' && t.length > 200) throw new Error('Les nouveautés ne doivent pas dépasser 200 caractères.');
         check(await sb.from('app_settings').upsert({ key: s.key, value: t, updated_at: new Date().toISOString() }, { onConflict: 'key' }));
         continue;
