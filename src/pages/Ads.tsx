@@ -15,7 +15,8 @@ export function Ads() {
   const [tab, setTab] = useState<'ads' | 'adv'>('ads');
   return (
     <>
-      <h1>Annonces</h1>
+      <h1>Publicités Balade</h1>
+      <p className="muted">Gérez ici vos propres annonces : images, textes, partenaires, liens et emplacements. Ces créations sont indépendantes de Google AdMob.</p>
       <div className="row" style={{ marginBottom: 10 }}>
         <button className={tab === 'ads' ? 'on' : ''} onClick={() => setTab('ads')}>Annonces</button>
         <button className={tab === 'adv' ? 'on' : ''} onClick={() => setTab('adv')}>Annonceurs</button>
