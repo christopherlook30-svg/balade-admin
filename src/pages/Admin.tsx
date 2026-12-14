@@ -87,19 +87,54 @@ export function Categories() {
   );
 }
 
-const SETTINGS: { key: string; label: string; kind: 'bool' | 'int' | 'text'; help: string }[] = [
-  { key: 'ads_enabled', label: 'Publicité activée', kind: 'bool', help: 'Interrupteur général : désactivé, plus aucune annonce n\'est montrée.' },
-  { key: 'admob_enabled', label: 'AdMob activé', kind: 'bool', help: 'AdMob s\'affiche quand aucune annonce directe n\'est disponible (bandeau et plein écran). Les comptes Premium n\'en voient jamais.' },
-  { key: 'admob_banner_unit', label: 'AdMob : identifiant du bandeau', kind: 'text', help: 'Format ca-app-pub-1234567890123456/1234567890 (AdMob → Applications → Blocs d\'annonces). Vide = pas de bandeau AdMob.' },
-  { key: 'admob_interstitial_unit', label: 'AdMob : identifiant du plein écran', kind: 'text', help: 'Même format. Affiché selon les mêmes règles que le pop-up (rare, jamais pendant un itinéraire). Vide = désactivé.' },
-  { key: 'popup_max_per_day', label: 'Pop-ups par jour et par personne', kind: 'int', help: 'Recommandé : 1.' },
-  { key: 'popup_grace_days', label: 'Jours sans pop-up après l\'installation', kind: 'int', help: 'Recommandé : 2.' },
-  { key: 'popup_min_places_opened', label: 'Fiches ouvertes avant un pop-up', kind: 'int', help: 'Recommandé : 2.' },
-  { key: 'banner_rotation_seconds', label: 'Rotation du bandeau (secondes)', kind: 'int', help: 'Recommandé : 10.' },
-  { key: 'latest_version', label: "Mise à jour de l'app : dernière version", kind: 'text', help: 'Format 1.2.3. Les utilisateurs ayant une version plus ancienne voient un avertissement.' },
-  { key: 'download_url', label: 'Mise à jour : lien de téléchargement', kind: 'text', help: 'Lien https de l\'APK (voir le guide de publication). Vide = aucun avertissement.' },
-  { key: 'release_notes', label: 'Mise à jour : nouveautés (200 caractères)', kind: 'text', help: 'Court texte affiché sous l\'avertissement.' },
+type SettingKind = 'bool' | 'int' | 'text';
+interface SettingDef { key: string; label: string; kind: SettingKind; help: string }
+const BALade_SETTINGS: SettingDef[] = [
+  { key: 'banner_rotation_seconds', label: 'Durée avant de changer de bannière (secondes)', kind: 'int', help: 'Concerne uniquement les créations publicitaires que vous ajoutez dans « Publicités Balade ». Ce délai ne commande jamais les annonces Google AdMob.' },
 ];
+const ADMOB_SETTINGS: SettingDef[] = [
+  { key: 'admob_enabled', label: 'Activer Google AdMob', kind: 'bool', help: 'Autorise AdMob à fournir des annonces dans Balade. Les comptes Premium restent sans publicité.' },
+  { key: 'admob_banner_enabled', label: 'Bannières AdMob', kind: 'bool', help: 'Active ou désactive uniquement les emplacements de bannières Google AdMob.' },
+  { key: 'ads_test_mode', label: 'Mode test Google', kind: 'bool', help: 'Utilise les annonces de test Google au lieu des annonces commerciales. À désactiver uniquement lorsque la configuration de production est prête.' },
+  { key: 'admob_banner_unit', label: 'Identifiant AdMob — bannière', kind: 'text', help: 'Identifiant du bloc de bannières fourni par AdMob. Vide = aucune bannière AdMob.' },
+  { key: 'admob_interstitial_unit', label: 'Identifiant AdMob — plein écran', kind: 'text', help: 'Identifiant du bloc interstitiel fourni par AdMob. Vide = aucun plein écran AdMob.' },
+];
+const SHARED_SETTINGS: SettingDef[] = [
+  { key: 'ads_enabled', label: 'Autoriser les publicités dans Balade', kind: 'bool', help: 'Interrupteur général. Désactivé, aucun système publicitaire ne s’affiche : ni les annonces Balade, ni AdMob.' },
+  { key: 'popup_max_per_day', label: 'Pop-ups maximum par jour et par personne', kind: 'int', help: 'Limite commune de fréquence pour les annonces plein écran. Recommandation : 1.' },
+  { key: 'popup_grace_days', label: 'Jours sans pop-up après l’installation', kind: 'int', help: 'Période de découverte avant la première annonce plein écran. Recommandation : 2.' },
+  { key: 'popup_min_places_opened', label: 'Fiches de lieux ouvertes avant un pop-up', kind: 'int', help: 'Nombre minimum de fiches consultées avant une annonce plein écran. Recommandation : 2.' },
+];
+const OTHER_SETTINGS: SettingDef[] = [
+  { key: 'latest_version', label: "Mise à jour de l'app : dernière version", kind: 'text', help: 'Format 1.2.3. Les utilisateurs ayant une version plus ancienne voient un avertissement.' },
+  { key: 'download_url', label: 'Mise à jour : lien de téléchargement', kind: 'text', help: 'Lien https de l’APK. Vide = aucun avertissement.' },
+  { key: 'release_notes', label: 'Mise à jour : nouveautés (200 caractères)', kind: 'text', help: 'Court texte affiché sous l’avertissement.' },
+];
+const SETTINGS = [...BALade_SETTINGS, ...ADMOB_SETTINGS, ...SHARED_SETTINGS, ...OTHER_SETTINGS];
+
+function SettingsGroup({ title, description, settings, val, setDraft }: {
+  title: string; description: string; settings: SettingDef[];
+  val: (key: string) => unknown;
+  setDraft: (key: string, value: unknown) => void;
+}) {
+  return (
+    <section className="card">
+      <h2 style={{ marginTop: 0 }}>{title}</h2>
+      <p className="muted">{description}</p>
+      {settings.map((s) => (
+        <div key={s.key} style={{ marginBottom: 14 }}>
+          {s.kind === 'text'
+            ? <Field label={s.label}><input value={String(val(s.key) ?? '')} onChange={(e) => setDraft(s.key, e.target.value)} /></Field>
+            : s.kind === 'bool'
+            ? <label><input type="checkbox" style={{ width: 'auto' }} checked={Boolean(val(s.key))} onChange={(e) => setDraft(s.key, e.target.checked)} /> <b>{s.label}</b></label>
+            : <Field label={s.label}><input inputMode="numeric" value={String(val(s.key) ?? '')} onChange={(e) => setDraft(s.key, e.target.value)} /></Field>}
+          <div className="muted">{s.help}</div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 export function Settings() {
   const { sb } = useApp();
   const list = useLoad(async () => {
@@ -109,15 +144,16 @@ export function Settings() {
   const { run } = useRun();
   const [draft, setDraft] = useState<Record<string, unknown>>({});
   const val = (k: string) => (k in draft ? draft[k] : list.data?.[k]);
+  const setValue = (key: string, value: unknown) => setDraft((current) => ({ ...current, [key]: value }));
   const save = () => run(async () => {
     for (const s of SETTINGS) {
       const v = val(s.key);
       if (v === undefined) continue;
       if (s.kind === 'text') {
         const t = String(v).trim();
-        if (s.key === 'latest_version' && !/^\d+\.\d+\.\d+$/.test(t)) throw new Error('La version doit ressembler à 1.2.3.');
-        if (s.key === 'download_url' && t !== '' && !/^https:\/\/\S+$/i.test(t)) throw new Error('Le lien de téléchargement doit commencer par https://');
-        if (s.key.startsWith('admob_') && t !== '' && !/^ca-app-pub-\d+\/\d+$/.test(t)) throw new Error('Identifiant AdMob invalide : il doit ressembler à ca-app-pub-1234567890123456/1234567890.');
+        if (s.key === 'latest_version' && t !== '' && !/^\\d+\\.\\d+\\.\\d+$/.test(t)) throw new Error('La version doit ressembler à 1.2.3.');
+        if (s.key === 'download_url' && t !== '' && !/^https:\\/\\/\\S+$/i.test(t)) throw new Error('Le lien de téléchargement doit commencer par https://');
+        if (s.key.startsWith('admob_') && t !== '' && !/^ca-app-pub-\\d+\\/\\d+$/.test(t)) throw new Error('Identifiant AdMob invalide : vérifiez le format ca-app-pub-…/….');
         if (s.key === 'release_notes' && t.length > 200) throw new Error('Les nouveautés ne doivent pas dépasser 200 caractères.');
         check(await sb.from('app_settings').upsert({ key: s.key, value: t, updated_at: new Date().toISOString() }, { onConflict: 'key' }));
         continue;
@@ -131,21 +167,16 @@ export function Settings() {
   return (
     <>
       <h1>Réglages</h1>
+      <p className="muted">Les trois blocs publicitaires sont séparés : les annonces que vous créez dans Balade, Google AdMob et les règles communes de diffusion. Modifier un réglage AdMob ne modifie pas la rotation des créations Balade.</p>
       <Loading s={list} />
       {list.data && (
-        <div className="card">
-          {SETTINGS.map((s) => (
-            <div key={s.key}>
-              {s.kind === 'text'
-                ? <Field label={s.label}><input value={String(val(s.key) ?? '')} onChange={(e) => setDraft({ ...draft, [s.key]: e.target.value })} /></Field>
-                : s.kind === 'bool'
-                ? <label><input type="checkbox" style={{ width: 'auto' }} checked={Boolean(val(s.key))} onChange={(e) => setDraft({ ...draft, [s.key]: e.target.checked })} /> <b>{s.label}</b></label>
-                : <Field label={s.label}><input inputMode="numeric" value={String(val(s.key) ?? '')} onChange={(e) => setDraft({ ...draft, [s.key]: e.target.value })} /></Field>}
-              <div className="muted">{s.help}</div>
-            </div>
-          ))}
-          <p><button className="primary" onClick={() => void save()}>Enregistrer</button></p>
-        </div>
+        <>
+          <SettingsGroup title="Publicités Balade" description="Vos propres annonces : images, partenaires, textes, liens et emplacements se gèrent dans le menu « Publicités Balade ». Ici, vous réglez uniquement leur rotation." settings={BALade_SETTINGS} val={val} setDraft={setValue} />
+          <SettingsGroup title="Google AdMob" description="Réglages réservés aux annonces servies par Google. AdMob gère lui-même le chargement et le renouvellement de ses bannières ; le délai de rotation Balade ne s’applique pas ici." settings={ADMOB_SETTINGS} val={val} setDraft={setValue} />
+          <SettingsGroup title="Règles communes" description="Ces règles s’appliquent à l’ensemble des publicités. L’interrupteur général peut couper les deux systèmes." settings={SHARED_SETTINGS} val={val} setDraft={setValue} />
+          <SettingsGroup title="Mise à jour de l’application" description="Informations de version affichées aux utilisateurs." settings={OTHER_SETTINGS} val={val} setDraft={setValue} />
+          <p><button className="primary" onClick={() => void save()}>Enregistrer les réglages</button></p>
+        </>
       )}
     </>
   );
