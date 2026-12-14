@@ -164,6 +164,7 @@ export function Settings() {
             </div>
           ))}
           <p><button className="primary" onClick={() => void save()}>Enregistrer les réglages</button></p>
+          <p className="muted">L’App ID Android (format ca-app-pub-…~…) est intégré à la compilation via la variable d’environnement EAS/GitHub ADMOB_ANDROID_APP_ID. Il ne peut pas être changé depuis ces réglages. La page « Diagnostic publicitaire » dans Balade affiche l’App ID réellement compilé.</p>
         </div>
       )}
     </>
