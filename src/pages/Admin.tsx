@@ -89,7 +89,7 @@ export function Categories() {
 
 const SETTINGS: { key: string; label: string; kind: 'bool' | 'int' | 'text'; help: string }[] = [
   { key: 'ads_enabled', label: 'Publicité activée', kind: 'bool', help: 'Interrupteur général : désactive toutes les publicités.' },
-  { key: 'admob_enabled', label: 'AdMob activé', kind: 'bool', help: 'AdMob sert de solution de secours après les annonces directes.' },
+  { key: 'admob_enabled', label: 'AdMob activé', kind: 'bool', help: 'Active ou coupe les formats Google AdMob indépendamment des annonces directes Balade.' },
   { key: 'ads_test_mode', label: 'Mode test AdMob', kind: 'bool', help: 'Utilise les identifiants de test Google, même dans une build installée. À désactiver seulement après validation.' },
   { key: 'admob_banner_enabled', label: 'Autoriser les bannières AdMob', kind: 'bool', help: 'Bandeau adaptatif dans Découverte et Favoris.' },
   { key: 'admob_banner_unit', label: 'Identifiant AdMob · Bannière', kind: 'text', help: 'ca-app-pub-…/… ; vide = aucun bandeau AdMob.' },
