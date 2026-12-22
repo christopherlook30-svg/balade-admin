@@ -165,7 +165,8 @@ export function Settings() {
             </div>
           ))}
           <p><button className="primary" onClick={() => void save()}>Enregistrer les réglages</button></p>
-          <p className="muted">L’App ID Android (format ca-app-pub-…~…) est intégré à la compilation via la variable d’environnement EAS/GitHub ADMOB_ANDROID_APP_ID. Il ne peut pas être changé depuis ces réglages. La page « Diagnostic publicitaire » dans Balade affiche l’App ID réellement compilé.</p>
+          <p className="muted">L’App ID Android (format ca-app-pub-…~…) est intégré à la compilation via la variable d’environnement EAS ADMOB_ANDROID_APP_ID. Il ne peut pas être changé depuis ces réglages. Une compilation Android de production est bloquée si cet App ID réel est absent. La page « Diagnostic publicitaire » dans Balade affiche l’App ID compilé.</p>
+          <p className="muted">Unity Ads est intégré comme réseau de médiation AdMob sur Android. Activez Unity, créez vos groupes Bidding ou Waterfall et renseignez le Game ID / placement Unity directement dans le compte AdMob (Médiation). Les identifiants Unity ne sont pas des blocs AdMob et ne doivent pas être saisis dans les champs ci-dessus. La diffusion Unity dépend ensuite de la configuration et de l’éligibilité du groupe dans AdMob.</p>
         </div>
       )}
     </>
