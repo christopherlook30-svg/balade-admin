@@ -147,27 +147,50 @@ export function Settings() {
     setDraft({});
     list.reload();
   }, 'Réglages publicitaires enregistrés');
+  const renderSettings = (items: typeof SETTINGS) => items.map((s) => (
+    <div key={s.key} style={{ padding: '8px 0', borderBottom: '1px solid var(--line)' }}>
+      {s.kind === 'text'
+        ? <Field label={s.label}><input value={String(val(s.key) ?? '')} onChange={(e) => setDraft({ ...draft, [s.key]: e.target.value })} /></Field>
+        : s.kind === 'bool'
+        ? <label><input type="checkbox" style={{ width: 'auto' }} checked={Boolean(val(s.key))} onChange={(e) => setDraft({ ...draft, [s.key]: e.target.checked })} /> <b>{s.label}</b></label>
+        : <Field label={s.label}><input inputMode="numeric" value={String(val(s.key) ?? '')} onChange={(e) => setDraft({ ...draft, [s.key]: e.target.value })} /></Field>}
+      <div className="muted">{s.help}</div>
+    </div>
+  ));
+  const directSettings = SETTINGS.filter((s) => ['ads_enabled', 'banner_rotation_seconds'].includes(s.key));
+  const admobSettings = SETTINGS.filter((s) => s.key.startsWith('admob_') || s.key === 'ads_test_mode'
+    || ['native_every', 'app_open_grace_days', 'app_open_min_launches', 'app_open_cooldown_hours', 'rewarded_daily_limit', 'rewarded_interstitial_max_per_day'].includes(s.key));
+  const sharedSettings = SETTINGS.filter((s) => s.key.startsWith('popup_'));
+  const appSettings = SETTINGS.filter((s) => ['latest_version', 'download_url', 'release_notes'].includes(s.key));
   return (
     <>
       <h1>Réglages</h1>
       <Loading s={list} />
       {list.data && (
-        <div className="card">
-          <h2>Publicités et AdMob</h2>
-          {SETTINGS.map((s) => (
-            <div key={s.key} style={{ padding: '8px 0', borderBottom: '1px solid var(--line)' }}>
-              {s.kind === 'text'
-                ? <Field label={s.label}><input value={String(val(s.key) ?? '')} onChange={(e) => setDraft({ ...draft, [s.key]: e.target.value })} /></Field>
-                : s.kind === 'bool'
-                ? <label><input type="checkbox" style={{ width: 'auto' }} checked={Boolean(val(s.key))} onChange={(e) => setDraft({ ...draft, [s.key]: e.target.checked })} /> <b>{s.label}</b></label>
-                : <Field label={s.label}><input inputMode="numeric" value={String(val(s.key) ?? '')} onChange={(e) => setDraft({ ...draft, [s.key]: e.target.value })} /></Field>}
-              <div className="muted">{s.help}</div>
-            </div>
-          ))}
+        <>
+          <div className="card">
+            <h2>Publicités Balade</h2>
+            <p className="muted">Vos annonces partenaires et créations directes : images, textes, liens, lieux sponsorisés et rotation. Cette rubrique est indépendante des annonces Google.</p>
+            {renderSettings(directSettings)}
+          </div>
+          <div className="card">
+            <h2>Google AdMob</h2>
+            <p className="muted">Formats et identifiants AdMob. Les identifiants des blocs sont distincts de l’App ID Android utilisé à la compilation.</p>
+            {renderSettings(admobSettings)}
+            <p className="muted">L’App ID Android (format ca-app-pub-…~…) est intégré à la compilation via la variable d’environnement EAS ADMOB_ANDROID_APP_ID. Une compilation Android de production est bloquée si cet App ID réel est absent. La page « Diagnostic publicitaire » dans Balade affiche l’App ID compilé.</p>
+            <p className="muted">Unity Ads est intégré comme réseau de médiation AdMob sur Android. Activez Unity, créez vos groupes Bidding ou Waterfall et renseignez le Game ID / placement Unity directement dans AdMob (Médiation). Ces identifiants Unity ne sont pas des blocs AdMob. La diffusion dépend de la configuration du groupe et de l’éligibilité du réseau.</p>
+          </div>
+          <div className="card">
+            <h2>Limites et fréquence</h2>
+            <p className="muted">Ces règles encadrent les annonces plein écran Balade et évitent les interruptions pendant un itinéraire.</p>
+            {renderSettings(sharedSettings)}
+          </div>
+          <div className="card">
+            <h2>Mise à jour de l’application</h2>
+            {renderSettings(appSettings)}
+          </div>
           <p><button className="primary" onClick={() => void save()}>Enregistrer les réglages</button></p>
-          <p className="muted">L’App ID Android (format ca-app-pub-…~…) est intégré à la compilation via la variable d’environnement EAS ADMOB_ANDROID_APP_ID. Il ne peut pas être changé depuis ces réglages. Une compilation Android de production est bloquée si cet App ID réel est absent. La page « Diagnostic publicitaire » dans Balade affiche l’App ID compilé.</p>
-          <p className="muted">Unity Ads est intégré comme réseau de médiation AdMob sur Android. Activez Unity, créez vos groupes Bidding ou Waterfall et renseignez le Game ID / placement Unity directement dans le compte AdMob (Médiation). Les identifiants Unity ne sont pas des blocs AdMob et ne doivent pas être saisis dans les champs ci-dessus. La diffusion Unity dépend ensuite de la configuration et de l’éligibilité du groupe dans AdMob.</p>
-        </div>
+        </>
       )}
     </>
   );
