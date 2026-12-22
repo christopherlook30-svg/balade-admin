@@ -140,8 +140,10 @@ export function Settings() {
         check(await sb.from('app_settings').upsert({ key: s.key, value: t, updated_at: new Date().toISOString() }, { onConflict: 'key' }));
         continue;
       }
+      if (s.kind === 'int' && (String(v).trim() === '' || !Number.isInteger(Number(v)) || Number(v) < 0 || Number(v) > 1000)) {
+        throw new Error(`« ${s.label} » doit être un entier renseigné entre 0 et 1000.`);
+      }
       const n = Number(v);
-      if (s.kind === 'int' && !(Number.isInteger(n) && n >= 0 && n <= 1000)) throw new Error(`« ${s.label} » doit être un entier entre 0 et 1000.`);
       check(await sb.from('app_settings').upsert({ key: s.key, value: s.kind === 'int' ? n : Boolean(v), updated_at: new Date().toISOString() }, { onConflict: 'key' }));
     }
     setDraft({});
