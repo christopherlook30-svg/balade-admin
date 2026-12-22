@@ -178,7 +178,7 @@ export function Settings() {
             <p className="muted">Formats et identifiants AdMob. Les identifiants des blocs sont distincts de l’App ID Android utilisé à la compilation.</p>
             {renderSettings(admobSettings)}
             <p className="muted">L’App ID Android (format ca-app-pub-…~…) est intégré à la compilation via la variable d’environnement EAS ADMOB_ANDROID_APP_ID. Une compilation Android de production est bloquée si cet App ID réel est absent. La page « Diagnostic publicitaire » dans Balade affiche l’App ID compilé.</p>
-            <p className="muted">Unity Ads est intégré comme réseau de médiation AdMob sur Android. Activez Unity, créez vos groupes Bidding ou Waterfall et renseignez le Game ID / placement Unity directement dans AdMob (Médiation). Ces identifiants Unity ne sont pas des blocs AdMob. La diffusion dépend de la configuration du groupe et de l’éligibilité du réseau.</p>
+            <p className="muted">Unity Ads est intégré comme réseau de médiation AdMob sur Android. L’adaptateur Unity prend en charge App Open, Bannière, Interstitiel, Rewarded, Rewarded Interstitial et Native selon les formats activés dans AdMob. Configurez le Game ID et les placements Unity dans Unity Dashboard, puis les groupes Bidding ou Waterfall dans AdMob (Médiation). Ajoutez aussi Unity aux partenaires de consentement UMP et activez le mode test dans Unity pendant les essais. Ces identifiants Unity ne sont pas des blocs AdMob.</p>
           </div>
           <div className="card">
             <h2>Limites et fréquence</h2>
