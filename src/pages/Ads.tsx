@@ -16,7 +16,7 @@ export function Ads() {
   const [tab, setTab] = useState<'ads' | 'adv'>('ads');
   return (
     <>
-      <h1>Annonces</h1>
+      <h1>Publicités Balade</h1>
       <div className="row" style={{ marginBottom: 10 }}>
         <button className={tab === 'ads' ? 'on' : ''} onClick={() => setTab('ads')}>Annonces</button>
         <button className={tab === 'adv' ? 'on' : ''} onClick={() => setTab('adv')}>Annonceurs</button>
