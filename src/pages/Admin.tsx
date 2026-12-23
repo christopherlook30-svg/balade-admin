@@ -145,7 +145,6 @@ const LIMITS: Record<string, [number, number]> = {
   direct_banner_max_per_day: [0, 1000], direct_banner_max_per_session: [0, 500],
   admob_banner_max_per_day: [0, 1000], admob_banner_max_per_session: [0, 500],
   direct_native_max_per_day: [0, 100], direct_native_max_per_session: [0, 50],
-  admob_banner_max_per_day: [0, 1000], admob_banner_max_per_session: [0, 500],
   admob_native_max_per_day: [0, 100], admob_native_max_per_session: [0, 50],
   popup_max_per_day: [0, 20], popup_max_per_session: [0, 10],
   popup_grace_days: [0, 365], popup_min_places_opened: [0, 100],
