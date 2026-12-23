@@ -89,7 +89,7 @@ export function Categories() {
 
 type Setting = { key: string; label: string; kind: 'bool' | 'int' | 'text'; help: string; initial: boolean | number | string; group: string };
 const SETTINGS: Setting[] = [
-  { group: 'Général', key: 'ads_enabled', label: 'Publicités activées', kind: 'bool', initial: true, help: 'Interrupteur général de toutes les publicités. Les comptes Premium restent sans publicité.' },
+  { group: 'Général', key: 'ads_enabled', label: 'Annonces directes Balade activées', kind: 'bool', initial: true, help: 'Active ou désactive les annonces directes Balade (bandeau, pop-up et listes). AdMob se règle séparément ci-dessous. Les comptes Premium restent sans publicité directe.' },
   { group: 'Général', key: 'admob_enabled', label: 'AdMob activé', kind: 'bool', initial: true, help: 'Autorise les formats AdMob activés individuellement ci-dessous.' },
   { group: 'Général', key: 'ads_test_mode', label: 'Mode test AdMob', kind: 'bool', initial: true, help: 'Utilise les identifiants de test Google. Désactive-le uniquement après avoir renseigné tes identifiants de production.' },
 
