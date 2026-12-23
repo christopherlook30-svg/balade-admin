@@ -5,9 +5,10 @@ import { publicUrl } from '../supabase.ts';
 import { Errors, Field, Loading, check, must, useApp, useLoad, useRun } from '../ui.tsx';
 
 interface Adv { id: string; name: string; contact_name: string | null; phone: string | null; notes: string | null }
-interface AdRow { id: string; advertiser_id: string | null; title: string; body: string | null; cta_label: string | null; link_url: string | null; video_url: string | null; image_path: string | null; placement: string; city: string | null; weight: number; status: string; starts_at: string | null; ends_at: string | null; impressions: number; clicks: number }
+interface AdRow { id: string; advertiser_id: string | null; place_id?: string | null; title: string; body: string | null; cta_label: string | null; link_url: string | null; video_url: string | null; image_path: string | null; placement: string; city: string | null; weight: number; status: string; starts_at: string | null; ends_at: string | null; impressions: number; clicks: number }
 interface Bill { ad_id: string; price_xaf: number | null; paid: boolean; payment_ref: string | null }
 const PLACE: Record<string, string> = { banner: 'Bandeau', popup: 'Pop-up (1 annonceur par jour)', list: 'Dans la liste', map_pin: 'Épingle sur la carte' };
+interface PlaceOption { id: string; name: string; city: string; status: string }
 const STATUS: Record<string, string> = { draft: 'Brouillon', active: 'Active', paused: 'En pause', ended: 'Terminée' };
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('sv-SE') : '');
 
@@ -15,7 +16,7 @@ export function Ads() {
   const [tab, setTab] = useState<'ads' | 'adv'>('ads');
   return (
     <>
-      <h1>Annonces</h1>
+      <h1>Publicités Balade</h1>
       <div className="row" style={{ marginBottom: 10 }}>
         <button className={tab === 'ads' ? 'on' : ''} onClick={() => setTab('ads')}>Annonces</button>
         <button className={tab === 'adv' ? 'on' : ''} onClick={() => setTab('adv')}>Annonceurs</button>
@@ -89,9 +90,10 @@ function AdEditor({ ad, advs, onClose }: { ad: AdRow | null; advs: { id: string;
   const { sb } = useApp();
   const { run, busy } = useRun();
   const bill = useLoad(async () => (ad ? (must(await sb.from('ad_billing').select('*').eq('ad_id', ad.id).maybeSingle()) as Bill | null) : null), [ad?.id]);
+  const places = useLoad(async () => (must(await sb.from('places').select('id,name,city,status').eq('status', 'published').order('name').limit(500)) as PlaceOption[] | null) ?? [], []);
   const [id, setId] = useState<string | null>(ad?.id ?? null);
   const [f, setF] = useState({
-    advertiser_id: ad?.advertiser_id ?? '', title: ad?.title ?? '', body: ad?.body ?? '', cta: ad?.cta_label ?? '', link: ad?.link_url ?? '', video: ad?.video_url ?? '',
+    advertiser_id: ad?.advertiser_id ?? '', place_id: ad?.place_id ?? '', title: ad?.title ?? '', body: ad?.body ?? '', cta: ad?.cta_label ?? '', link: ad?.link_url ?? '', video: ad?.video_url ?? '',
     placement: ad?.placement ?? 'banner', city: ad?.city ?? '', weight: String(ad?.weight ?? 1), status: ad?.status ?? 'draft', starts: day(ad?.starts_at ?? null), ends: day(ad?.ends_at ?? null), image: ad?.image_path ?? '',
   });
   const [price, setPrice] = useState('');
@@ -104,12 +106,13 @@ function AdEditor({ ad, advs, onClose }: { ad: AdRow | null; advs: { id: string;
 
   const save = async () => {
     const e = validateAd({ title: f.title, body: f.body, cta: f.cta, link: f.link, video: f.video, weight: Number(f.weight), starts: f.starts, ends: f.ends, placement: f.placement });
+    if (f.placement === 'map_pin' && !f.place_id) e.push('Choisis le lieu qui recevra le repère sponsorisé.');
     if (price && !(Number(price) >= 0)) e.push('Le prix doit être un nombre positif.');
     setErrors(e);
     if (e.length) return;
     await run(async () => {
       const row = {
-        advertiser_id: f.advertiser_id || null, title: f.title.trim(), body: f.body.trim() || null, cta_label: f.cta.trim() || null, link_url: f.link.trim() || null, video_url: f.video.trim() || null,
+        advertiser_id: f.advertiser_id || null, place_id: f.placement === 'map_pin' ? (f.place_id || null) : null, title: f.title.trim(), body: f.body.trim() || null, cta_label: f.cta.trim() || null, link_url: f.link.trim() || null, video_url: f.video.trim() || null,
         image_path: f.image || null, placement: f.placement, city: f.city.trim() || null, weight: Number(f.weight), status: f.status,
         starts_at: f.starts ? `${f.starts}T00:00:00+01:00` : null, ends_at: f.ends ? `${f.ends}T23:59:59+01:00` : null,
       };
@@ -151,6 +154,7 @@ function AdEditor({ ad, advs, onClose }: { ad: AdRow | null; advs: { id: string;
       <div className="card">
         <div className="row">
           <Field label="Emplacement"><select value={f.placement} onChange={(e) => up('placement', e.target.value)}>{Object.entries(PLACE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+          {f.placement === 'map_pin' ? <Field label="Lieu associé au repère sponsorisé *"><select value={f.place_id} onChange={(e) => up('place_id', e.target.value)}><option value="">— Choisir un lieu publié —</option>{(places.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name} · {p.city}</option>)}</select></Field> : null}
           <Field label="Ville (vide = toutes)"><input value={f.city} onChange={(e) => up('city', e.target.value)} /></Field>
           <Field label="Priorité (1 à 10)"><input inputMode="numeric" value={f.weight} onChange={(e) => up('weight', e.target.value)} /></Field>
         </div>
