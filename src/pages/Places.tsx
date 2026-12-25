@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { can } from '../lib/permissions.ts';
 import { compressImage } from '../lib/image.ts';
 import { parseLatLng, validatePlace, type PlaceForm } from '../lib/validate.ts';
@@ -118,12 +118,11 @@ export function Places() {
   if (editing) return <Editor f={editing} setF={setEditing} cats={cats.data ?? []} canWrite={canWrite} onClose={() => { setEditing(null); list.reload(); }} />;
   return (
     <>
-      <h1>Lieux</h1>
-      <div className="row">
+      <div className="places-heading"><div><span className="places-eyebrow">CATALOGUE</span><h1>Lieux</h1><p className="muted">Recherchez, vérifiez et gérez les fiches de vos destinations.</p></div>{can(profile.role, 'places.propose') && view === 'active' && <button className="primary places-add" onClick={() => void open(null)}>＋ Ajouter un lieu</button>}</div>
+      <div className="places-toolbar">
         <input placeholder="Rechercher…" value={q} onChange={(e) => setQ(e.target.value)} />
         <select value={st} onChange={(e) => setSt(e.target.value)}><option value="">Tous les états</option>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         <select aria-label="Filtrer les lieux incomplets" value={completeness} onChange={(e) => setCompleteness(e.target.value as typeof completeness)}><option value="all">Toutes les fiches</option><option value="missing-gps">Sans coordonnées GPS</option><option value="missing-category">Sans catégorie</option><option value="unverified">À vérifier</option></select>
-        {can(profile.role, 'places.propose') && view === 'active' && <button className="primary" onClick={() => void open(null)}>+ Nouveau lieu</button>}
         {canModerate && <button onClick={() => setView(view === 'active' ? 'trash' : 'active')}>{view === 'active' ? 'Corbeille' : '← Retour aux lieux'}</button>}
       </div>
       {canModerate && shown.length > 0 && (
@@ -142,18 +141,18 @@ export function Places() {
         </div>
       )}
       <Loading s={list} />
-      <div className="card">
+      <div className="places-list">
         {shown.length === 0 && !list.loading && <p className="muted">{view === 'trash' ? 'La corbeille est vide.' : 'Aucun lieu.'}</p>}
         {shown.map((r) => (
-          <div className="item" key={r.id}>
+          <div className="place-row" key={r.id}>
             {canModerate && <input type="checkbox" checked={sel.has(r.id)} onChange={() => toggleSel(r.id)} aria-label={`Sélectionner ${r.name}`} style={{ flex: '0 0 auto' }} />}
-            <div style={{ flex: 1 }}><b>{r.name}</b> {r.is_demo && <span className="badge">DÉMO</span>}<div className="muted">{r.neighborhood ?? '—'} · {r.city} · <span className="badge">{STATUS[r.status]}</span></div>
+            <div className="place-row-main"><b>{r.name}</b> {r.is_demo && <span className="badge">DÉMO</span>}<div className="muted">{r.neighborhood ?? '—'} · {r.city} · <span className="badge">{STATUS[r.status]}</span></div>
               <div className="row" style={{ gap: 5, marginTop: 5 }}>
                 {(r.lat == null || r.lng == null) && <span className="badge badge-warn">GPS manquant</span>}
                 {r.category_id == null && <span className="badge badge-warn">Catégorie manquante</span>}
                 {r.verification !== 'verified' && <span className="badge">À vérifier</span>}
               </div></div>
-            <div className="row" style={{ flex: '0 0 auto' }}>
+            <div className="place-row-actions">
               {canModerate && view === 'active' && r.status === 'pending' && <><button className="primary" onClick={() => void setStatus(r.id, 'published')}>Publier</button><button onClick={() => void setStatus(r.id, 'draft')}>Refuser</button></>}
               {view === 'active' && <button onClick={() => void open(r.id)}>Ouvrir</button>}
             </div>
@@ -173,6 +172,9 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
   const photos = useLoad(async () => (f.id ? ((must(await sb.from('place_photos').select('id,storage_path,credit,rights_confirmed,source_url,license,license_url').eq('place_id', f.id).order('sort')) as Photo[] | null) ?? []) : []), [f.id]);
   const [credit, setCredit] = useState('');
   const [rights, setRights] = useState(false);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const previews = useMemo(() => selectedFiles.map((file) => ({ file, url: URL.createObjectURL(file) })), [selectedFiles]);
+  useEffect(() => () => previews.forEach((item) => URL.revokeObjectURL(item.url)), [previews]);
 
   const save = async () => {
     const form = toForm(f);
@@ -195,26 +197,33 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
       setF({ ...f, id });
     }, 'Lieu enregistré');
   };
-  const upload = async (file: File | undefined) => {
-    if (!file || !f.id) return;
+  const upload = async () => {
+    if (!f.id || selectedFiles.length === 0) return;
+    if (selectedFiles.length > 4) { setErrors(['Sélectionnez au maximum 4 images à la fois.']); return; }
+    const batch = [...selectedFiles];
     await run(async () => {
-      const blob = await compressImage(file);
-      const thumb = await compressImage(file, 480, 0.7);
-      const name = crypto.randomUUID();
-      const bucket = rights ? 'place-photos' : 'proposal-photos';
-      const path = rights ? `${f.id}/${name}.jpg` : `moderation/${f.id}/${name}.jpg`;
-      const paths = [path, thumbPath(path)];
-      check(await sb.storage.from(bucket).upload(path, blob, { contentType: 'image/jpeg', upsert: false }));
-      try {
-        check(await sb.storage.from(bucket).upload(thumbPath(path), thumb, { contentType: 'image/jpeg', upsert: false }));
-        const inserted = await sb.from('place_photos').insert({ place_id: f.id, storage_path: path, credit: credit.trim() || null, rights_confirmed: rights, sort: (photos.data?.length ?? 0) });
-        if (inserted.error) throw new Error(inserted.error.message);
-      } catch (error) {
-        await sb.storage.from(bucket).remove(paths);
-        throw error;
+      let sort = photos.data?.length ?? 0;
+      for (const file of batch) {
+        const blob = await compressImage(file);
+        const thumb = await compressImage(file, 480, 0.7);
+        const name = crypto.randomUUID();
+        const bucket = rights ? 'place-photos' : 'proposal-photos';
+        const path = rights ? `${f.id}/${name}.jpg` : `moderation/${f.id}/${name}.jpg`;
+        const paths = [path, thumbPath(path)];
+        check(await sb.storage.from(bucket).upload(path, blob, { contentType: 'image/jpeg', upsert: false }));
+        try {
+          check(await sb.storage.from(bucket).upload(thumbPath(path), thumb, { contentType: 'image/jpeg', upsert: false }));
+          const inserted = await sb.from('place_photos').insert({ place_id: f.id, storage_path: path, credit: credit.trim() || null, rights_confirmed: rights, sort });
+          if (inserted.error) throw new Error(inserted.error.message);
+        } catch (error) {
+          await sb.storage.from(bucket).remove(paths);
+          throw error;
+        }
+        sort += 1;
       }
+      setSelectedFiles([]);
       photos.reload();
-    }, 'Photo ajoutée');
+    }, `${batch.length} photo(s) ajoutée(s)`);
   };
   const removePhoto = (p: Photo) => run(async () => {
     const bucket = p.storage_path.startsWith('moderation/') || p.storage_path.startsWith('proposals/') ? 'proposal-photos' : 'place-photos';
@@ -299,9 +308,8 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
 
   return (
     <>
-      <p><button onClick={onClose}>← Retour à la liste</button></p>
-      <h1>{f.id ? 'Modifier le lieu' : 'Nouveau lieu'}</h1>
-      <div className="card">
+      <div className="editor-heading"><button className="back-link" onClick={onClose}>← Tous les lieux</button><span className="places-eyebrow">FICHE DESTINATION</span><h1>{f.id ? 'Modifier le lieu' : 'Ajouter un lieu'}</h1><p className="muted">Renseignez les informations essentielles, puis complétez les détails et les photos.</p></div>
+      <div className="card place-form-card"><div className="form-section-title"><span>01</span><div><h2>Informations générales</h2><p className="muted">Nom, catégorie et localisation du lieu.</p></div></div>
         <Field label="Nom *"><input value={f.name} disabled={readOnly} onChange={(e) => set('name', e.target.value)} /></Field>
         <Field label="Description"><textarea value={f.description} disabled={readOnly} onChange={(e) => set('description', e.target.value)} /></Field>
         <div className="row">
@@ -325,8 +333,8 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
         <Field label="Publication source (lien)"><input value={f.source_url} disabled={readOnly} onChange={(e) => set('source_url', e.target.value)} /></Field>
       </div>
 
-      <div className="card">
-        <h2 style={{ marginTop: 0 }}>Prix</h2>
+      <div className="card place-form-card">
+        <div className="form-section-title"><span>02</span><div><h2>Tarifs</h2><p className="muted">Indiquez le coût réel ou laissez non communiqué.</p></div></div>
         <div className="row">
           <Field label="Type de prix"><select value={f.basis} disabled={readOnly} onChange={(e) => set('basis', e.target.value as F['basis'])}>
             <option value="unknown">Non communiqué</option><option value="free">Gratuit</option><option value="per_person">Par personne</option><option value="per_group">Par groupe</option></select></Field>
@@ -343,7 +351,7 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
 
       {canWrite && (
         <div className="card">
-          <h2 style={{ marginTop: 0 }}>Publication</h2>
+          <div className="form-section-title"><span>03</span><div><h2>Publication et fiabilité</h2><p className="muted">Contrôlez la visibilité et le niveau de vérification.</p></div></div>
           <div className="row">
             <Field label="État"><select value={f.status} onChange={(e) => set('status', e.target.value as Status)}>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
             <Field label="Fiabilité des informations"><select value={f.verification} onChange={(e) => set('verification', e.target.value)}><option value="unverified">Non vérifiées</option><option value="declared">Déclaratives</option><option value="verified">Vérifiées</option></select></Field>
@@ -354,24 +362,31 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
       )}
       {!canWrite && <p className="muted">Votre lieu sera enregistré « en attente » : un administrateur le validera avant publication.</p>}
       <Errors list={errors} />
-      <p><button className="primary" disabled={busy || readOnly} onClick={() => void save()}>Enregistrer</button></p>
+      <div className="editor-savebar"><button className="primary" disabled={busy || readOnly} onClick={() => void save()}>{f.id ? "Enregistrer les modifications" : "Enregistrer le lieu"}</button></div>
 
       {canWrite && (
         <div className="card">
-          <h2 style={{ marginTop: 0 }}>Photos</h2>
+          <div className="form-section-title"><span>04</span><div><h2>Galerie photos</h2><p className="muted">Ajoutez jusqu’à 4 images en une seule sélection.</p></div></div>
           {!f.id ? <p className="muted">Enregistrez d'abord le lieu pour ajouter des photos.</p> : (
             <>
               <Loading s={photos} />
               {(photos.data ?? []).map((p) => (
-                <div className="item" key={p.id}>
+                <div className="photo-row" key={p.id}>
                   <div className="row" style={{ flexWrap: 'nowrap' }}><PhotoPreview sb={sb} photo={p} /><div className="muted">{p.credit ?? 'Sans crédit'}{p.license && ` · ${p.license}`}{p.source_url && <> · <a href={p.source_url} target="_blank" rel="noreferrer">source ↗</a></>}{p.license_url && <> · <a href={p.license_url} target="_blank" rel="noreferrer">licence ↗</a></>}<br />{p.rights_confirmed ? 'Droits confirmés' : 'Droits NON confirmés (photo masquée)'}</div></div>
                   <div className="row" style={{ flex: '0 0 auto' }}><button onClick={() => void togglePhoto(p)}>{p.rights_confirmed ? 'Retirer du public' : 'Confirmer droits'}</button><button className="danger" onClick={() => void removePhoto(p)}>Supprimer</button></div>
                 </div>
               ))}
-              <Field label="Crédit / auteur de la photo"><input value={credit} onChange={(e) => setCredit(e.target.value)} /></Field>
-              <label><input type="checkbox" style={{ width: 'auto' }} checked={rights} onChange={(e) => setRights(e.target.checked)} /> Je détiens les droits (ou l'autorisation) de publier cette photo</label>
-              <p><input type="file" accept="image/*" onChange={(e) => void upload(e.target.files?.[0])} /></p>
-              <p className="muted">Les photos sont réduites automatiquement pour les connexions lentes. Sans droits confirmés, elles restent dans le stockage privé ; la confirmation les publie. Retirer les droits retire le fichier public et le replace en privé.</p>
+              <div className="photo-upload-panel">
+                <label className="photo-picker">
+                  <input type="file" accept="image/*" multiple onChange={(e) => { const files = Array.from(e.target.files ?? []); if (files.length > 4) { setErrors(['4 images maximum par envoi.']); setSelectedFiles(files.slice(0, 4)); } else { setErrors([]); setSelectedFiles(files); } e.currentTarget.value = ''; }} />
+                  <span className="photo-picker-icon">＋</span><b>Choisir des images</b><small>JPG, PNG ou WebP · 4 maximum à la fois</small>
+                </label>
+                {previews.length > 0 && <div className="photo-batch-grid">{previews.map(({ file, url }) => <div className="photo-batch-item" key={url}><img src={url} alt={file.name} /><span>{file.name}</span><button type="button" onClick={() => setSelectedFiles((items) => items.filter((item) => item !== file))} aria-label={`Retirer ${file.name}`}>×</button></div>)}</div>}
+                <Field label="Crédit / auteur commun aux images"><input value={credit} onChange={(e) => setCredit(e.target.value)} /></Field>
+                <label className="rights-check"><input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} /> Je détiens les droits ou l’autorisation de publier ces images.</label>
+                <button className="primary" disabled={busy || selectedFiles.length === 0} onClick={() => void upload()}>Envoyer {selectedFiles.length || ''} image(s)</button>
+              </div>
+              <p className="muted">Les images sont compressées automatiquement. Sans confirmation des droits, elles restent privées et ne sont pas visibles dans l’application. Enregistrez d’abord le lieu pour pouvoir envoyer sa galerie.</p>
             </>
           )}
         </div>
