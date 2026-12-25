@@ -13,6 +13,7 @@ import { Places } from './pages/Places.tsx';
 import { Submissions, Reports as Signalements, Reviews } from './pages/Moderation.tsx';
 import { Messages } from './pages/Messages.tsx';
 import { Ads } from './pages/Ads.tsx';
+import { AdControls } from './pages/AdControls.tsx';
 import { Categories, Settings, Users } from './pages/Admin.tsx';
 import { Premium } from './pages/Premium.tsx';
 import { Applications } from './pages/Applications.tsx';
@@ -37,6 +38,7 @@ const PAGES: PageDef[] = [
   { id: 'places', label: 'Lieux', icon: 'ti-map-pin', need: 'places.view', el: Places, tab: true },
   { id: 'import', label: 'Importation', icon: 'ti-upload', need: 'places.import', el: Import },
   { id: 'ads', label: 'Annonces', icon: 'ti-speakerphone', need: 'ads.manage', el: Ads, tab: true },
+  { id: 'ad-controls', label: 'Contrôle publicitaire', icon: 'ti-adjustments', need: 'ads.manage', el: AdControls },
   { id: 'reports', label: 'Rapports', icon: 'ti-chart-bar', need: 'dashboard.view', el: Reports, tab: true },
   { id: 'status', label: 'Statut en direct', icon: 'ti-activity', need: 'dashboard.view', el: Status },
   { id: 'subs', label: 'Soumissions', icon: 'ti-link', need: 'submissions.view', el: Submissions },
