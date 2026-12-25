@@ -203,23 +203,32 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
     const batch = [...selectedFiles];
     await run(async () => {
       let sort = photos.data?.length ?? 0;
-      for (const file of batch) {
-        const blob = await compressImage(file);
-        const thumb = await compressImage(file, 480, 0.7);
-        const name = crypto.randomUUID();
-        const bucket = rights ? 'place-photos' : 'proposal-photos';
-        const path = rights ? `${f.id}/${name}.jpg` : `moderation/${f.id}/${name}.jpg`;
-        const paths = [path, thumbPath(path)];
-        check(await sb.storage.from(bucket).upload(path, blob, { contentType: 'image/jpeg', upsert: false }));
-        try {
-          check(await sb.storage.from(bucket).upload(thumbPath(path), thumb, { contentType: 'image/jpeg', upsert: false }));
-          const inserted = await sb.from('place_photos').insert({ place_id: f.id, storage_path: path, credit: credit.trim() || null, rights_confirmed: rights, sort });
-          if (inserted.error) throw new Error(inserted.error.message);
-        } catch (error) {
-          await sb.storage.from(bucket).remove(paths);
-          throw error;
+      const completed: { bucket: string; paths: string[]; id: string }[] = [];
+      try {
+        for (const file of batch) {
+          const blob = await compressImage(file);
+          const thumb = await compressImage(file, 480, 0.7);
+          const name = crypto.randomUUID();
+          const bucket = rights ? 'place-photos' : 'proposal-photos';
+          const path = rights ? `${f.id}/${name}.jpg` : `moderation/${f.id}/${name}.jpg`;
+          const paths = [path, thumbPath(path)];
+          check(await sb.storage.from(bucket).upload(path, blob, { contentType: 'image/jpeg', upsert: false }));
+          try {
+            check(await sb.storage.from(bucket).upload(thumbPath(path), thumb, { contentType: 'image/jpeg', upsert: false }));
+            const inserted = must(await sb.from('place_photos').insert({ place_id: f.id, storage_path: path, credit: credit.trim() || null, rights_confirmed: rights, sort }).select('id').single()) as { id: string };
+            completed.push({ bucket, paths, id: inserted.id });
+          } catch (error) {
+            await sb.storage.from(bucket).remove(paths);
+            throw error;
+          }
+          sort += 1;
         }
-        sort += 1;
+      } catch (error) {
+        for (const item of completed) {
+          await sb.from('place_photos').delete().eq('id', item.id);
+          await sb.storage.from(item.bucket).remove(item.paths);
+        }
+        throw error;
       }
       setSelectedFiles([]);
       photos.reload();
