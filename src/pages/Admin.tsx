@@ -106,8 +106,8 @@ export function Settings() {
   const save = () => run(async () => {
     const rows = UPDATE_SETTINGS.map((s) => {
       const v = value(s.key).trim();
-      if (s.key === 'latest_version' && v && !/^\\d+\\.\\d+\\.\\d+$/.test(v)) throw new Error('La version doit ressembler à 1.2.3.');
-      if (s.key === 'download_url' && v && !/^https:\\/\\/\\S+$/i.test(v)) throw new Error('Le lien doit commencer par https://.');
+      if (s.key === 'latest_version' && v && !/^\d+\.\d+\.\d+$/.test(v)) throw new Error('La version doit ressembler à 1.2.3.');
+      if (s.key === 'download_url' && v && !/^https:\/\/\S+$/i.test(v)) throw new Error('Le lien doit commencer par https://.');
       if (s.key === 'release_notes' && v.length > 200) throw new Error('Les nouveautés ne doivent pas dépasser 200 caractères.');
       return { key: s.key, value: v, updated_at: new Date().toISOString() };
     });
