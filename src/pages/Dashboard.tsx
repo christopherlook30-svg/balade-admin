@@ -34,6 +34,7 @@ export function Dashboard() {
     return { published, pending, subs, reports, activeAds, photosUnconfirmed, placesMissingGps, noCategory, pendingApplications, approvedMerchants, activeCampaigns, pendingCampaigns, revenueXaf: premiumRevenue + adsRevenue, ads: ads ?? [] };
   }, []);
   const d = s.data;
+  const maxAdImpressions = Math.max(1, ...(d?.ads ?? []).map((a) => Number(a.impressions) || 0));
   return (
     <>
       <section className="dashboard-hero">
@@ -63,11 +64,23 @@ export function Dashboard() {
           </section>
           <section className="dashboard-lower">
             <div className="dashboard-panel">
-              <div className="dashboard-section-head compact"><div><span className="eyebrow">PUBLICITÉ</span><h2>Vos annonces</h2><p>Les annonces les plus vues.</p></div><button className="text-action" onClick={() => go('ads')}>Tout voir <i className="ti ti-arrow-up-right" /></button></div>
+              <div className="dashboard-section-head compact"><div><span className="eyebrow">PUBLICITÉ</span><h2>Performance des annonces</h2><p>Volume d’affichage et taux de clic par annonce.</p></div><button className="text-action" onClick={() => go('ads')}>Tout voir <i className="ti ti-arrow-up-right" /></button></div>
+              <div className="ad-chart-legend"><span><i className="ad-chart-legend-volume" /> Affichages</span><span><i className="ad-chart-legend-clicks" /> Taux de clic (CTR)</span></div>
               {d.ads.length === 0 && <p className="muted">Aucune annonce pour l'instant.</p>}
               {d.ads.map((a) => {
                 const rate = a.impressions ? Math.min(100,(a.clicks/a.impressions)*100) : 0;
-                return <div className="ad-performance" key={a.id}><div className="ad-performance-title"><b>{a.title}</b><span>{a.status === 'active' ? 'Active' : a.status}</span></div><div className="ad-performance-meta"><small>{a.placement}</small><small>{a.impressions.toLocaleString('fr-FR')} affichages · {a.clicks.toLocaleString('fr-FR')} clics</small></div><div className="performance-track"><i style={{width:`${rate}%`}} /></div><small className="performance-rate">{rate.toFixed(1)} % de clics</small></div>;
+                const volume = Math.min(100, (Math.max(0, Number(a.impressions) || 0) / maxAdImpressions) * 100);
+                return (
+                  <div className="ad-performance ad-chart-item" key={a.id}>
+                    <div className="ad-performance-title"><b>{a.title}</b><span>{a.status === 'active' ? 'Active' : a.status}</span></div>
+                    <div className="ad-chart-meta"><small>{a.placement}</small><b>{a.impressions.toLocaleString('fr-FR')} <span>affichages</span></b></div>
+                    <div className="ad-chart-row">
+                      <div className="ad-chart-track" role="img" aria-label={`${a.impressions} affichages`}><i style={{ width: `${volume}%` }} /></div>
+                      <span className="ad-chart-volume">{volume.toFixed(0)}<small>%</small></span>
+                    </div>
+                    <div className="ad-chart-footer"><span>{a.clicks.toLocaleString('fr-FR')} clics</span><span className="ad-chart-ctr"><i /> {rate.toFixed(1)} % CTR</span></div>
+                  </div>
+                );
               })}
             </div>
             <div className="dashboard-panel">
