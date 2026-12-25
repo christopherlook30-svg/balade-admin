@@ -302,3 +302,15 @@ html, body, #root { min-width: 0; width: 100%; }
   .content>h1,.sheet{animation:none}
   button,.iconbtn,.nl,.tabs button{transition:none}
 }
+
+
+.ad-setting{padding:0 0 14px;margin:0 0 10px;border-bottom:1px solid var(--line)}
+.ad-setting:last-child{border-bottom:0;margin-bottom:0}
+.ad-setting p{margin:5px 0 0}
+.ad-setting-toggle{display:flex;align-items:center;gap:9px;min-height:38px;color:var(--ink)}
+.ad-controls-actions{margin:12px 0 24px}
+.ad-controls-actions>*{flex:1 1 180px}
+@media(max-width:699px){
+  .ad-controls-actions{display:grid;grid-template-columns:1fr}
+  .ad-controls-actions button{width:100%}
+}
