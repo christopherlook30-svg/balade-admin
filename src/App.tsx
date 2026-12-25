@@ -53,6 +53,13 @@ const PAGES: PageDef[] = [
   { id: 'users', label: 'Utilisateurs', icon: 'ti-users', need: 'users.manage', el: Users },
   { id: 'settings', label: 'Réglages', icon: 'ti-settings', need: 'settings.manage', el: Settings },
 ];
+const NAV_GROUPS = [
+  { id: 'overview', label: 'Accueil & pilotage', icon: 'ti-layout-dashboard', pages: ['queue', 'dashboard', 'reports', 'status'] },
+  { id: 'places', label: 'Lieux & contenus', icon: 'ti-map-pin', pages: ['places', 'proposals', 'import', 'subs', 'cities', 'cats'] },
+  { id: 'moderation', label: 'Modération & support', icon: 'ti-shield-check', pages: ['flags', 'messages', 'reviews', 'requests', 'errors'] },
+  { id: 'growth', label: 'Publicité & partenaires', icon: 'ti-speakerphone', pages: ['ads', 'ad-controls', 'campaigns', 'packs', 'promo', 'applications'] },
+  { id: 'management', label: 'Gestion', icon: 'ti-settings', pages: ['premium', 'users', 'settings'] },
+] as const;
 const THEME_ICON = { light: 'ti-sun', dark: 'ti-moon', auto: 'ti-device-mobile' } as const;
 const THEME_LABEL = { light: 'Thème clair', dark: 'Thème sombre', auto: 'Thème automatique' } as const;
 
@@ -104,6 +111,8 @@ export default function App() {
   const [problem, setProblem] = useState<string | null>(null);
   const [page, setPage] = useState('queue');
   const [more, setMore] = useState(false);
+  const [expandedGroup, setExpandedGroup] = useState('overview');
+  const [navSearch, setNavSearch] = useState('');
   const [toastMsg, setToastMsg] = useState<{ text: string; bad: boolean } | null>(null);
 
   useEffect(() => {
@@ -125,6 +134,11 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toastMsg]);
 
+  useEffect(() => {
+    const group = NAV_GROUPS.find((g) => g.pages.some((id) => id === page));
+    if (group) setExpandedGroup(group.id);
+  }, [page]);
+
   if (!config || !sb) return <Setup onDone={setConfig} />;
   if (userId === undefined) return <div className="content"><p className="muted">Chargement…</p></div>;
   if (!userId) return <Login sb={sb} />;
@@ -137,8 +151,9 @@ export default function App() {
   const visible = PAGES.filter((p) => can(profile.role, p.need));
   const current = visible.find((p) => p.id === page) ?? visible[0];
   const Page = current?.el;
-  const tabs = visible.filter((p) => p.tab);
-  const rest = visible.filter((p) => !p.tab);
+  const groups = NAV_GROUPS.map((g) => ({ ...g, items: visible.filter((p) => (g.pages as readonly string[]).includes(p.id)) })).filter((g) => g.items.length > 0);
+  const tabs = visible.filter((p) => ['queue', 'dashboard', 'places'].includes(p.id));
+  const filteredGroups = groups.map((g) => ({ ...g, items: g.items.filter((p) => !navSearch.trim() || p.label.toLocaleLowerCase('fr').includes(navSearch.trim().toLocaleLowerCase('fr')) || g.label.toLocaleLowerCase('fr').includes(navSearch.trim().toLocaleLowerCase('fr'))) })).filter((g) => g.items.length > 0);
   const go = (id: string) => { setPage(id); setMore(false); window.scrollTo({ top: 0 }); };
   const themeBtn = (
     <button className="iconbtn" onClick={theme.next} aria-label={THEME_LABEL[theme.pref]} title={THEME_LABEL[theme.pref]}>
@@ -150,10 +165,19 @@ export default function App() {
     <Ctx.Provider value={{ sb, profile, go, toast: (text, bad = false) => setToastMsg({ text, bad }) }}>
       <div className="shell">
         <nav className="side" aria-label="Navigation">
-          <div className="brand">Balade</div>
-          {visible.map((p) => <button key={p.id} className={'nl' + (p.id === current?.id ? ' on' : '')} onClick={() => go(p.id)}><i className={`ti ${p.icon}`} aria-hidden="true" />{p.label}</button>)}
-          <div className="grow" />
-          <button className="nl" onClick={() => void sb.auth.signOut()}><i className="ti ti-logout" aria-hidden="true" />Quitter</button>
+          <div className="brand">Balade <small>Administration</small></div>
+          <input className="nav-search desktop-search" aria-label="Rechercher une page" placeholder="Rechercher une rubrique…" value={navSearch} onChange={(e) => setNavSearch(e.target.value)} />
+          <div className="nav-scroll">
+            {filteredGroups.map((g) => <section className="nav-group" key={g.id}>
+              <button className="nav-group-toggle" aria-expanded={expandedGroup === g.id || !!navSearch} onClick={() => setExpandedGroup((v) => v === g.id ? '' : g.id)}>
+                <span><i className={`ti ${g.icon}`} aria-hidden="true" />{g.label}</span><i className={`ti ${expandedGroup === g.id || navSearch ? 'ti-chevron-down' : 'ti-chevron-right'}`} aria-hidden="true" />
+              </button>
+              {(expandedGroup === g.id || !!navSearch) && <div className="nav-group-items">
+                {g.items.map((p) => <button key={p.id} className={'nl' + (p.id === current?.id ? ' on' : '')} onClick={() => go(p.id)}><i className={`ti ${p.icon}`} aria-hidden="true" />{p.label}</button>)}
+              </div>}
+            </section>)}
+          </div>
+          <button className="nl nav-logout" onClick={() => void sb.auth.signOut()}><i className="ti ti-logout" aria-hidden="true" />Quitter</button>
         </nav>
         <header className="topbar">
           <div><small>Balade · {profile.role.replace('_', ' ')}</small><b>{current?.label}</b></div>
@@ -163,14 +187,25 @@ export default function App() {
       </div>
       <nav className="tabs" aria-label="Navigation principale">
         {tabs.map((p) => <button key={p.id} className={p.id === current?.id ? 'on' : ''} onClick={() => go(p.id)}><i className={`ti ${p.icon}`} aria-hidden="true" />{p.label}</button>)}
-        <button className={more ? 'on' : ''} onClick={() => setMore(true)}><i className="ti ti-dots" aria-hidden="true" />Plus</button>
+        <button className={more || !tabs.some((p) => p.id === current?.id) ? 'on' : ''} onClick={() => { setMore(true); setNavSearch(''); }}><i className="ti ti-menu-2" aria-hidden="true" />Menu</button>
       </nav>
       {more && (
         <div className="sheetbg" onClick={() => setMore(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <p className="muted" style={{ margin: '0 8px 6px' }}>{profile.email}</p>
-            {rest.map((p) => <button key={p.id} className="nl" onClick={() => go(p.id)}><i className={`ti ${p.icon}`} aria-hidden="true" />{p.label}</button>)}
-            <button className="nl" onClick={theme.next}><i className={`ti ${THEME_ICON[theme.pref]}`} aria-hidden="true" />{THEME_LABEL[theme.pref]} (toucher pour changer)</button>
+            <div className="sheet-head"><div><b>Navigation</b><p className="muted">{profile.email}</p></div><button className="iconbtn sheet-close" aria-label="Fermer le menu" onClick={() => setMore(false)}><i className="ti ti-x" aria-hidden="true" /></button></div>
+            <input className="nav-search mobile-search" aria-label="Rechercher une page" placeholder="Rechercher une rubrique…" value={navSearch} onChange={(e) => setNavSearch(e.target.value)} />
+            <div className="sheet-groups">
+              {filteredGroups.map((g) => <section className="nav-group" key={g.id}>
+                <button className="nav-group-toggle" aria-expanded={expandedGroup === g.id || !!navSearch} onClick={() => setExpandedGroup((v) => v === g.id ? '' : g.id)}>
+                  <span><i className={`ti ${g.icon}`} aria-hidden="true" />{g.label}<small>{g.items.length}</small></span><i className={`ti ${expandedGroup === g.id || navSearch ? 'ti-chevron-down' : 'ti-chevron-right'}`} aria-hidden="true" />
+                </button>
+                {(expandedGroup === g.id || !!navSearch) && <div className="nav-group-items">
+                  {g.items.map((p) => <button key={p.id} className={'nl' + (p.id === current?.id ? ' on' : '')} onClick={() => go(p.id)}><i className={`ti ${p.icon}`} aria-hidden="true" />{p.label}</button>)}
+                </div>}
+              </section>)}
+              {filteredGroups.length === 0 && <p className="muted">Aucune rubrique trouvée.</p>}
+            </div>
+            <button className="nl" onClick={theme.next}><i className={`ti ${THEME_ICON[theme.pref]}`} aria-hidden="true" />{THEME_LABEL[theme.pref]}</button>
             <button className="nl" onClick={() => void sb.auth.signOut()}><i className="ti ti-logout" aria-hidden="true" />Quitter</button>
           </div>
         </div>
