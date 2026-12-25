@@ -51,7 +51,7 @@ const PAGES: PageDef[] = [
   { id: 'errors', label: 'Erreurs de l\'app', icon: 'ti-bug', need: 'errors.view', el: ClientErrors },
   { id: 'premium', label: 'Premium', icon: 'ti-diamond', need: 'premium.manage', el: Premium },
   { id: 'users', label: 'Utilisateurs', icon: 'ti-users', need: 'users.manage', el: Users },
-  { id: 'settings', label: 'Réglages', icon: 'ti-settings', need: 'settings.manage', el: Settings },
+  { id: 'settings', label: 'Mise à jour de l’app', icon: 'ti-device-mobile-up', need: 'settings.manage', el: Settings },
 ];
 const NAV_GROUPS = [
   { id: 'overview', label: 'Accueil & pilotage', icon: 'ti-layout-dashboard', pages: ['queue', 'dashboard', 'reports', 'status'] },
