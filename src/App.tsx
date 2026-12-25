@@ -165,7 +165,7 @@ export default function App() {
     <Ctx.Provider value={{ sb, profile, go, toast: (text, bad = false) => setToastMsg({ text, bad }) }}>
       <div className="shell">
         <nav className="side" aria-label="Navigation">
-          <div className="brand">Balade <small>Administration</small></div>
+          <div className="brand"><span className="brand-mark"><i className="ti ti-map-2" aria-hidden="true" /></span><span className="brand-copy">Balade <small>STUDIO · ADMINISTRATION</small></span></div>
           <input className="nav-search desktop-search" aria-label="Rechercher une page" placeholder="Rechercher une rubrique…" value={navSearch} onChange={(e) => setNavSearch(e.target.value)} />
           <div className="nav-scroll">
             {filteredGroups.map((g) => <section className="nav-group" key={g.id}>
@@ -177,13 +177,13 @@ export default function App() {
               </div>}
             </section>)}
           </div>
-          <button className="nl nav-logout" onClick={() => void sb.auth.signOut()}><i className="ti ti-logout" aria-hidden="true" />Quitter</button>
+          <div className="side-account"><span className="account-avatar">{(profile.display_name || profile.email || 'B').charAt(0).toUpperCase()}</span><span className="account-copy"><b>{profile.display_name || 'Équipe Balade'}</b><small>{profile.role.replace('_', ' ')}</small></span><button className="account-exit" title="Se déconnecter" aria-label="Se déconnecter" onClick={() => void sb.auth.signOut()}><i className="ti ti-logout" aria-hidden="true" /></button></div>
         </nav>
         <header className="topbar">
-          <div><small>Balade · {profile.role.replace('_', ' ')}</small><b>{current?.label}</b></div>
-          <div>{themeBtn}</div>
+          <div className="topbar-context"><small><span>ESPACE DE PILOTAGE</span><i className="ti ti-chevron-right" aria-hidden="true" />{current?.label}</small><b>{current?.label}</b></div>
+          <div className="topbar-actions"><div className="profile-chip"><span className="account-avatar">{(profile.display_name || profile.email || 'B').charAt(0).toUpperCase()}</span><span><b>{profile.display_name || 'Équipe Balade'}</b><small>{profile.role.replace('_', ' ')}</small></span></div>{themeBtn}</div>
         </header>
-        <main className="content">{Page ? <Page key={current?.id} /> : <p>Aucune page disponible pour ce rôle.</p>}</main>
+        <main className="content"><div className="page-stage" key={current?.id}>{Page ? <Page /> : <p>Aucune page disponible pour ce rôle.</p>}</div></main>
       </div>
       <nav className="tabs" aria-label="Navigation principale">
         {tabs.map((p) => <button key={p.id} className={p.id === current?.id ? 'on' : ''} onClick={() => go(p.id)}><i className={`ti ${p.icon}`} aria-hidden="true" />{p.label}</button>)}

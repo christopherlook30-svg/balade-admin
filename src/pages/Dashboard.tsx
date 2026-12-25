@@ -5,7 +5,7 @@ interface PaymentRow { amount: number; currency: string; status: string }
 interface BillingRow { price_xaf: number }
 
 export function Dashboard() {
-  const { sb } = useApp();
+  const { sb, go } = useApp();
   const s = useLoad(async () => {
     const count = async (table: string, f: (q: any) => any) => {
       const r = await f(sb.from(table).select('*', { count: 'exact', head: true }));
@@ -36,35 +36,48 @@ export function Dashboard() {
   const d = s.data;
   return (
     <>
-      <h1>Tableau de bord</h1>
+      <section className="dashboard-hero">
+        <div className="dashboard-hero-copy">
+          <span className="eyebrow"><i className="ti ti-layout-dashboard" /> BALADE STUDIO <span className="eyebrow-dot">/</span> VUE D’ENSEMBLE</span>
+          <h1>Tout Balade, <em>sous contrôle.</em></h1>
+          <p>Suivez vos lieux, votre communauté et votre activité depuis un seul espace.</p>
+        </div>
+        <div className="dashboard-hero-side"><span className="sync-indicator"><i /> {d ? 'Données chargées' : 'Actualisation en cours'}</span><span className="dashboard-date">{new Date().toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</span></div>
+      </section>
       <Loading s={s} />
       {d && (
         <>
-          <div className="stats">
-            <div className="card stat"><b>{d.published}</b>lieux publiés</div>
-            <div className="card stat"><b>{d.pending}</b>lieux en attente</div>
-            <div className="card stat"><b>{d.subs}</b>soumissions à traiter</div>
-            <div className="card stat"><b>{d.reports}</b>signalements ouverts</div>
-            <div className="card stat"><b>{d.activeAds}</b>annonces actives</div>
-            <div className="card stat"><b>{d.photosUnconfirmed}</b>photos à valider</div>
-            <div className="card stat"><b>{d.placesMissingGps}</b>lieux sans GPS</div>
-            <div className="card stat"><b>{d.noCategory}</b>lieux sans catégorie</div>
-            <div className="card stat"><b>{d.pendingApplications}</b>candidatures professionnelles à traiter</div>
-            <div className="card stat"><b>{d.approvedMerchants}</b>commerçants approuvés</div>
-            <div className="card stat"><b>{d.activeCampaigns}</b>campagnes actives</div>
-            <div className="card stat"><b>{d.pendingCampaigns}</b>campagnes en attente</div>
-            <div className="card stat"><b>{d.revenueXaf.toLocaleString('fr-FR')} FCFA</b>revenus confirmés (Premium + publicité)</div>
-          </div>
-          <h2>Annonces : affichages et clics</h2>
-          <div className="card">
-            {d.ads.length === 0 && <p className="muted">Aucune annonce pour l'instant.</p>}
-            {d.ads.map((a) => (
-              <div className="item" key={a.id}>
-                <div><b>{a.title}</b><div className="muted">{a.placement} · {a.status}</div></div>
-                <div className="muted">{a.impressions} aff. · {a.clicks} clics · {a.impressions ? ((a.clicks / a.impressions) * 100).toFixed(1) : '0'} %</div>
-              </div>
-            ))}
-          </div>
+          <section className="metric-grid metric-grid-primary" aria-label="Indicateurs principaux">
+            <button className="metric-card metric-places" onClick={() => go('places')}><span className="metric-icon"><i className="ti ti-map-pin" /></span><span className="metric-label">Lieux publiés</span><b>{d.published.toLocaleString('fr-FR')}</b><span className="metric-foot">Dans le catalogue <i className="ti ti-arrow-up-right" /></span></button>
+            <button className="metric-card metric-pending" onClick={() => go('queue')}><span className="metric-icon"><i className="ti ti-inbox" /></span><span className="metric-label">Lieux & alertes à traiter</span><b>{(d.pending+d.subs+d.reports).toLocaleString('fr-FR')}</b><span className="metric-foot">{d.pending} lieux · {d.subs} soumissions · {d.reports} alertes <i className="ti ti-arrow-up-right" /></span></button>
+            <button className="metric-card metric-ads" onClick={() => go('ads')}><span className="metric-icon"><i className="ti ti-speakerphone" /></span><span className="metric-label">Annonces actives</span><b>{d.activeAds.toLocaleString('fr-FR')}</b><span className="metric-foot">Diffusion publicitaire <i className="ti ti-arrow-up-right" /></span></button>
+            <button className="metric-card metric-revenue" onClick={() => go('premium')}><span className="metric-icon"><i className="ti ti-wallet" /></span><span className="metric-label">Revenus confirmés</span><b>{d.revenueXaf.toLocaleString('fr-FR')} <small>FCFA</small></b><span className="metric-foot">Premium + publicité <i className="ti ti-arrow-up-right" /></span></button>
+          </section>
+          <section className="dashboard-section">
+            <div className="dashboard-section-head"><div><span className="eyebrow">SANTÉ DU CATALOGUE</span><h2>Qualité des contenus</h2><p>Les points à contrôler pour garder un catalogue fiable.</p></div><button className="text-action" onClick={() => go('places')}>Gérer les lieux <i className="ti ti-arrow-up-right" /></button></div>
+            <div className="quality-grid">
+              <button className="quality-card" onClick={() => go('places')}><span className="quality-icon"><i className="ti ti-photo" /></span><span><b>{d.photosUnconfirmed}</b><small>Photos à vérifier</small></span><i className="ti ti-chevron-right quality-arrow" /></button>
+              <button className="quality-card" onClick={() => go('places')}><span className="quality-icon"><i className="ti ti-map-pin-off" /></span><span><b>{d.placesMissingGps}</b><small>Lieux sans GPS</small></span><i className="ti ti-chevron-right quality-arrow" /></button>
+              <button className="quality-card" onClick={() => go('places')}><span className="quality-icon"><i className="ti ti-category-2" /></span><span><b>{d.noCategory}</b><small>Sans catégorie</small></span><i className="ti ti-chevron-right quality-arrow" /></button>
+            </div>
+          </section>
+          <section className="dashboard-lower">
+            <div className="dashboard-panel">
+              <div className="dashboard-section-head compact"><div><span className="eyebrow">PUBLICITÉ</span><h2>Vos annonces</h2><p>Les annonces les plus vues.</p></div><button className="text-action" onClick={() => go('ads')}>Tout voir <i className="ti ti-arrow-up-right" /></button></div>
+              {d.ads.length === 0 && <p className="muted">Aucune annonce pour l'instant.</p>}
+              {d.ads.map((a) => {
+                const rate = a.impressions ? Math.min(100,(a.clicks/a.impressions)*100) : 0;
+                return <div className="ad-performance" key={a.id}><div className="ad-performance-title"><b>{a.title}</b><span>{a.status === 'active' ? 'Active' : a.status}</span></div><div className="ad-performance-meta"><small>{a.placement}</small><small>{a.impressions.toLocaleString('fr-FR')} affichages · {a.clicks.toLocaleString('fr-FR')} clics</small></div><div className="performance-track"><i style={{width:`${rate}%`}} /></div><small className="performance-rate">{rate.toFixed(1)} % de clics</small></div>;
+              })}
+            </div>
+            <div className="dashboard-panel">
+              <div className="dashboard-section-head compact"><div><span className="eyebrow">DÉVELOPPEMENT</span><h2>Partenaires & campagnes</h2><p>Suivez les activités en cours.</p></div></div>
+              <div className="partner-stat"><span className="partner-stat-icon"><i className="ti ti-building-store" /></span><div><b>{d.approvedMerchants}</b><small>Commerçants approuvés</small></div><button onClick={() => go('applications')} aria-label="Voir les candidatures"><i className="ti ti-arrow-up-right" /></button></div>
+              <div className="partner-stat"><span className="partner-stat-icon"><i className="ti ti-speakerphone" /></span><div><b>{d.activeCampaigns}</b><small>Campagnes actives</small></div><button onClick={() => go('campaigns')} aria-label="Voir les campagnes"><i className="ti ti-arrow-up-right" /></button></div>
+              <div className="partner-stat"><span className="partner-stat-icon"><i className="ti ti-hourglass" /></span><div><b>{d.pendingCampaigns}</b><small>Campagnes à valider</small></div><button onClick={() => go('campaigns')} aria-label="Examiner les campagnes"><i className="ti ti-arrow-up-right" /></button></div>
+              <div className="partner-stat"><span className="partner-stat-icon"><i className="ti ti-user-check" /></span><div><b>{d.pendingApplications}</b><small>Candidatures à examiner</small></div><button onClick={() => go('applications')} aria-label="Examiner les candidatures"><i className="ti ti-arrow-up-right" /></button></div>
+            </div>
+          </section>
         </>
       )}
     </>
