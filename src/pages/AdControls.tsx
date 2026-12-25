@@ -32,7 +32,7 @@ export function AdControls() {
   const exists = (key: string) => !!list.data?.some((r) => r.key === key);
   const quotaRows = (list.data ?? []).filter((r) => /quota|_max_per_(day|session)$|^direct_(banner|native)/i.test(r.key));
   const save = () => run(async () => {
-    const keys = [...UNIT_KEYS.map(([k]) => k).filter(exists), ...quotaRows.map((r) => r.key)];
+    const keys = [...UNIT_KEYS.map(([k]) => k), ...quotaRows.map((r) => r.key)];
     for (const key of keys) {
       if (!(key in draft)) continue;
       const raw = draft[key].trim();
