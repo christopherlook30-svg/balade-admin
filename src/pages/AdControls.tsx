@@ -96,7 +96,7 @@ export function AdControls() {
       const v = val(s.key);
       if (s.kind === 'text') {
         const t = String(v ?? '').trim();
-        if (s.key.startsWith('admob_') && s.key.endsWith('_unit') && t !== '' && !/^ca-app-pub-\\d+\\/\\d+$/.test(t)) {
+        if (s.key.startsWith('admob_') && s.key.endsWith('_unit') && t !== '' && !/^ca-app-pub-\d+\/\d+$/.test(t)) {
           throw new Error('Identifiant AdMob invalide pour « ' + s.label + ' ».');
         }
         return { key: s.key, value: t, updated_at: new Date().toISOString() };
