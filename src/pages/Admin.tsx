@@ -87,68 +87,46 @@ export function Categories() {
   );
 }
 
-const SETTINGS: { key: string; label: string; kind: 'bool' | 'int' | 'text'; help: string }[] = [
-  { key: 'ads_enabled', label: 'Publicité activée', kind: 'bool', help: 'Interrupteur général : désactivé, plus aucune annonce n\'est montrée.' },
-  { key: 'admob_enabled', label: 'AdMob activé', kind: 'bool', help: 'AdMob s\'affiche quand aucune annonce directe n\'est disponible (bandeau et plein écran). Les comptes Premium n\'en voient jamais.' },
-  { key: 'admob_banner_unit', label: 'AdMob : identifiant du bandeau', kind: 'text', help: 'Format ca-app-pub-1234567890123456/1234567890 (AdMob → Applications → Blocs d\'annonces). Vide = pas de bandeau AdMob.' },
-  { key: 'admob_interstitial_unit', label: 'AdMob : identifiant du plein écran', kind: 'text', help: 'Même format. Affiché selon les mêmes règles que le pop-up (rare, jamais pendant un itinéraire). Vide = désactivé.' },
-  { key: 'popup_max_per_day', label: 'Pop-ups par jour et par personne', kind: 'int', help: 'Recommandé : 1.' },
-  { key: 'popup_grace_days', label: 'Jours sans pop-up après l\'installation', kind: 'int', help: 'Recommandé : 2.' },
-  { key: 'popup_min_places_opened', label: 'Fiches ouvertes avant un pop-up', kind: 'int', help: 'Recommandé : 2.' },
-  { key: 'banner_rotation_seconds', label: 'Rotation du bandeau (secondes)', kind: 'int', help: 'Recommandé : 10.' },
-  { key: 'latest_version', label: "Mise à jour de l'app : dernière version", kind: 'text', help: 'Format 1.2.3. Les utilisateurs ayant une version plus ancienne voient un avertissement.' },
-  { key: 'download_url', label: 'Mise à jour : lien de téléchargement', kind: 'text', help: 'Lien https de l\'APK (voir le guide de publication). Vide = aucun avertissement.' },
-  { key: 'release_notes', label: 'Mise à jour : nouveautés (200 caractères)', kind: 'text', help: 'Court texte affiché sous l\'avertissement.' },
-];
+const UPDATE_SETTINGS = [
+  { key: 'latest_version', label: "Dernière version de l’application", help: 'Format 1.2.3. Laisse vide si aucune mise à jour n’est annoncée.' },
+  { key: 'download_url', label: 'Lien de téléchargement', help: 'Lien HTTPS de l’APK. Vide = aucun avertissement.' },
+  { key: 'release_notes', label: 'Nouveautés', help: 'Texte affiché sous l’avertissement (200 caractères maximum).' },
+] as const;
+
 export function Settings() {
   const { sb } = useApp();
   const list = useLoad(async () => {
     const rows = (must(await sb.from('app_settings').select('key,value')) as { key: string; value: unknown }[] | null) ?? [];
     return Object.fromEntries(rows.map((r) => [r.key, r.value])) as Record<string, unknown>;
   }, []);
-  const { run } = useRun();
-  const [draft, setDraft] = useState<Record<string, unknown>>({});
-  const val = (k: string) => (k in draft ? draft[k] : list.data?.[k]);
+  const { run, busy } = useRun();
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const value = (key: string) => key in draft ? draft[key] : String(list.data?.[key] ?? '');
+  const dirty = Object.keys(draft).length > 0;
   const save = () => run(async () => {
-    for (const s of SETTINGS) {
-      const v = val(s.key);
-      if (v === undefined) continue;
-      if (s.kind === 'text') {
-        const t = String(v).trim();
-        if (s.key === 'latest_version' && !/^\d+\.\d+\.\d+$/.test(t)) throw new Error('La version doit ressembler à 1.2.3.');
-        if (s.key === 'download_url' && t !== '' && !/^https:\/\/\S+$/i.test(t)) throw new Error('Le lien de téléchargement doit commencer par https://');
-        if (s.key.startsWith('admob_') && t !== '' && !/^ca-app-pub-\d+\/\d+$/.test(t)) throw new Error('Identifiant AdMob invalide : il doit ressembler à ca-app-pub-1234567890123456/1234567890.');
-        if (s.key === 'release_notes' && t.length > 200) throw new Error('Les nouveautés ne doivent pas dépasser 200 caractères.');
-        check(await sb.from('app_settings').upsert({ key: s.key, value: t, updated_at: new Date().toISOString() }, { onConflict: 'key' }));
-        continue;
-      }
-      if (s.kind === 'int' && !(Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 1000)) throw new Error(`« ${s.label} » doit être un entier entre 0 et 1000.`);
-      check(await sb.from('app_settings').upsert({ key: s.key, value: s.kind === 'int' ? Number(v) : Boolean(v), updated_at: new Date().toISOString() }, { onConflict: 'key' }));
-    }
+    const rows = UPDATE_SETTINGS.map((s) => {
+      const v = value(s.key).trim();
+      if (s.key === 'latest_version' && v && !/^\d+\.\d+\.\d+$/.test(v)) throw new Error('La version doit ressembler à 1.2.3.');
+      if (s.key === 'download_url' && v && !/^https:\/\/\S+$/i.test(v)) throw new Error('Le lien doit commencer par https://.');
+      if (s.key === 'release_notes' && v.length > 200) throw new Error('Les nouveautés ne doivent pas dépasser 200 caractères.');
+      return { key: s.key, value: v, updated_at: new Date().toISOString() };
+    });
+    check(await sb.from('app_settings').upsert(rows, { onConflict: 'key' }));
     setDraft({});
     list.reload();
-  }, 'Réglages enregistrés');
-  return (
-    <>
-      <h1>Réglages</h1>
-      <Loading s={list} />
-      {list.data && (
-        <div className="card">
-          {SETTINGS.map((s) => (
-            <div key={s.key}>
-              {s.kind === 'text'
-                ? <Field label={s.label}><input value={String(val(s.key) ?? '')} onChange={(e) => setDraft({ ...draft, [s.key]: e.target.value })} /></Field>
-                : s.kind === 'bool'
-                ? <label><input type="checkbox" style={{ width: 'auto' }} checked={Boolean(val(s.key))} onChange={(e) => setDraft({ ...draft, [s.key]: e.target.checked })} /> <b>{s.label}</b></label>
-                : <Field label={s.label}><input inputMode="numeric" value={String(val(s.key) ?? '')} onChange={(e) => setDraft({ ...draft, [s.key]: e.target.value })} /></Field>}
-              <div className="muted">{s.help}</div>
-            </div>
-          ))}
-          <p><button className="primary" onClick={() => void save()}>Enregistrer</button></p>
-        </div>
-      )}
-    </>
-  );
+  }, 'Informations de mise à jour enregistrées');
+  return <>
+    <h1>Mise à jour de l’application</h1>
+    <p className="muted">Informations affichées dans Balade lorsqu’une nouvelle version est disponible.</p>
+    <Loading s={list} />
+    {list.data && <section className="card">
+      {UPDATE_SETTINGS.map((s) => <div className="ad-setting" key={s.key}>
+        <Field label={s.label}><input value={value(s.key)} onChange={(e) => setDraft((p) => ({ ...p, [s.key]: e.target.value }))} /></Field>
+        <p className="muted">{s.help}</p>
+      </div>)}
+      <button className="primary" disabled={busy || !dirty} onClick={() => void save()}>Enregistrer</button>
+    </section>}
+  </>;
 }
 
 interface U { id: string; email: string | null; display_name: string | null; role: Role }
