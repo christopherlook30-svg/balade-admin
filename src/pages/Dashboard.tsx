@@ -38,7 +38,7 @@ export function Dashboard() {
     <>
       <section className="dashboard-hero">
         <div className="dashboard-hero-copy">
-          <span className="eyebrow"><i className="ti ti-layout-dashboard" /> BAL ADE STUDIO <span className="eyebrow-dot">/</span> VUE D’ENSEMBLE</span>
+          <span className="eyebrow"><i className="ti ti-layout-dashboard" /> BALADE STUDIO <span className="eyebrow-dot">/</span> VUE D’ENSEMBLE</span>
           <h1>Tout Balade, <em>sous contrôle.</em></h1>
           <p>Suivez vos lieux, votre communauté et votre activité depuis un seul espace.</p>
         </div>
