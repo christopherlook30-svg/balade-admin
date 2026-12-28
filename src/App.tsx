@@ -37,7 +37,7 @@ const PAGES: PageDef[] = [
   { id: 'requests', label: 'Demandes', icon: 'ti-message-check', need: 'requests.review', el: Requests },
   { id: 'places', label: 'Lieux', icon: 'ti-map-pin', need: 'places.view', el: Places, tab: true },
   { id: 'import', label: 'Importation', icon: 'ti-upload', need: 'places.import', el: Import },
-  { id: 'ads', label: 'Annonces', icon: 'ti-speakerphone', need: 'ads.manage', el: Ads, tab: true },
+  { id: 'ads', label: 'Publicités Balade', icon: 'ti-speakerphone', need: 'ads.manage', el: Ads, tab: true },
   { id: 'ad-controls', label: 'Contrôle publicitaire', icon: 'ti-adjustments', need: 'ads.manage', el: AdControls },
   { id: 'reports', label: 'Rapports', icon: 'ti-chart-bar', need: 'dashboard.view', el: Reports, tab: true },
   { id: 'status', label: 'Statut en direct', icon: 'ti-activity', need: 'dashboard.view', el: Status },
