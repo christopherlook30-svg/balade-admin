@@ -175,9 +175,9 @@ export function Settings() {
       const v = val(s.key);
       if (s.kind === 'text') {
         const value = String(v ?? '').trim();
-        if (s.key === 'latest_version' && value !== '' && !/^\\d+\\.\\d+\\.\\d+$/.test(value)) throw new Error('La version doit ressembler à 1.2.3.');
+        if (s.key === 'latest_version' && value !== '' && !/^\d+\.\d+\.\d+$/.test(value)) throw new Error('La version doit ressembler à 1.2.3.');
         if (s.key === 'download_url' && value !== '' && !/^https:\\/\\/\\S+$/i.test(value)) throw new Error('Le lien de téléchargement doit commencer par https://');
-        if (s.key.endsWith('_unit') && value !== '' && !/^ca-app-pub-\\d+\\/\\d+$/.test(value)) throw new Error('Identifiant AdMob invalide pour « ' + s.label + ' ».');
+        if (s.key.endsWith('_unit') && value !== '' && !/^ca-app-pub-\d+\/\d+$/.test(value)) throw new Error('Identifiant AdMob invalide pour « ' + s.label + ' ».');
         if (s.key === 'release_notes' && value.length > 200) throw new Error('Les nouveautés ne doivent pas dépasser 200 caractères.');
         return { key: s.key, value, updated_at: new Date().toISOString() };
       }
