@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { can } from '../lib/permissions.ts';
 import { Field, Loading, check, fmtDate, must, useApp, useLoad, useRun } from '../ui.tsx';
 
@@ -12,12 +12,13 @@ const STATUS: Record<Activity['status'], string> = { pending: 'À valider', publ
 const empty = () => ({ name: '', description: '', price: '', image: '', source: '', status: 'pending' as Activity['status'] });
 
 /** Gestion et modération des activités rattachées aux fiches de lieux existantes. */
-export function Activities() {
+export function Activities({ initialPlaceId = '' }: { initialPlaceId?: string } = {}) {
   const { sb, profile } = useApp();
   const { run, busy } = useRun();
   const canWrite = can(profile.role, 'places.write');
   const places = useLoad(async () => (must(await sb.from('places').select('id,name,city').is('deleted_at', null).order('name')) as PlaceOption[] | null) ?? [], []);
-  const [placeId, setPlaceId] = useState('');
+  const [placeId, setPlaceId] = useState(initialPlaceId);
+  useEffect(() => { if (initialPlaceId) setPlaceId(initialPlaceId); }, [initialPlaceId]);
   const [scope, setScope] = useState<'all' | Activity['status']>('all');
   const list = useLoad(async () => {
     let q = sb.from('place_activities').select('id,place_id,name,description,price_amount,price_currency,image_url,source_url,status,reviewer_note,created_at').order('created_at', { ascending: false });
