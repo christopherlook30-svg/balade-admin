@@ -118,6 +118,7 @@ as $function$
   where a.created_by = auth.uid()
 $function$;
 
+revoke all on function public.my_place_activities() from public;
 grant execute on function public.my_place_activities() to authenticated;
 
 -- Curated activities listed by the venue's official website.
