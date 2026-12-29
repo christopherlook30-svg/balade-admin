@@ -77,6 +77,15 @@ create policy place_activities_partner_update_own_pending
     created_by = (select auth.uid())
     and status = 'pending'
     and public.current_role_is('creator'::public.user_role)
+    and exists (
+      select 1 from public.places p
+      where p.id = place_activities.place_id
+        and p.deleted_at is null
+        and (
+          p.status = 'published'
+          or (p.status in ('pending','draft') and (p.proposed_by = (select auth.uid()) or p.created_by = (select auth.uid())))
+        )
+    )
   );
 
 drop policy if exists place_activities_staff_manage on public.place_activities;
