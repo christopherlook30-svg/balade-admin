@@ -94,6 +94,32 @@ create policy place_activities_staff_manage
   using (public.current_role_is('admin'::public.user_role, 'super_admin'::public.user_role))
   with check (public.current_role_is('admin'::public.user_role, 'super_admin'::public.user_role));
 
+
+create or replace function public.my_place_activities()
+returns jsonb
+language sql
+stable
+security definer
+set search_path to 'pg_catalog', 'public', 'pg_temp'
+as $function$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', a.id,
+    'place_id', a.place_id,
+    'place', p.name,
+    'name', a.name,
+    'status', a.status,
+    'reviewer_note', a.reviewer_note,
+    'created_at', a.created_at,
+    'price_amount', a.price_amount,
+    'price_currency', a.price_currency
+  ) order by a.created_at desc), '[]'::jsonb)
+  from public.place_activities a
+  join public.places p on p.id = a.place_id
+  where a.created_by = auth.uid()
+$function$;
+
+grant execute on function public.my_place_activities() to authenticated;
+
 -- Curated activities listed by the venue's official website.
 -- Match the already-existing canonical venue by name and city; do not create a place.
 insert into public.place_activities
