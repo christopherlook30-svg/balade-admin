@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { can } from '../lib/permissions.ts';
+import { Activities } from './Activities.tsx';
 import { compressImage } from '../lib/image.ts';
 import { parseLatLng, validatePlace, type PlaceForm } from '../lib/validate.ts';
 import { publicUrl } from '../supabase.ts';
@@ -373,9 +374,16 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
       <Errors list={errors} />
       <div className="editor-savebar"><button className="primary" disabled={busy || readOnly} onClick={() => void save()}>{f.id ? "Enregistrer les modifications" : "Enregistrer le lieu"}</button></div>
 
+      {f.id && canWrite && (
+        <div className="card">
+          <div className="form-section-title"><span>04</span><div><h2>Activités du lieu</h2><p className="muted">Gérez les activités rattachées à cette fiche, sans créer de lieux séparés.</p></div></div>
+          <Activities initialPlaceId={f.id} />
+        </div>
+      )}
+
       {canWrite && (
         <div className="card">
-          <div className="form-section-title"><span>04</span><div><h2>Galerie photos</h2><p className="muted">Ajoutez jusqu’à 4 images en une seule sélection.</p></div></div>
+          <div className="form-section-title"><span>05</span><div><h2>Galerie photos</h2><p className="muted">Ajoutez jusqu’à 4 images en une seule sélection.</p></div></div>
           {!f.id ? <p className="muted">Enregistrez d'abord le lieu pour ajouter des photos.</p> : (
             <>
               <Loading s={photos} />
