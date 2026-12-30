@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { can } from '../lib/permissions.ts';
+import { moderationRow } from '../lib/moderation.ts';
 import { Field, Loading, check, fmtDate, must, useApp, useLoad, useRun } from '../ui.tsx';
 
 interface PlaceOption { id: string; name: string; city: string }
@@ -52,10 +53,17 @@ export function Activities({ initialPlaceId = '' }: { initialPlaceId?: string } 
     reset(); list.reload();
   }, editing ? 'Activité mise à jour' : 'Activité ajoutée');
 
-  const moderate = (a: Activity, status: 'published' | 'rejected') => run(async () => {
-    check(await sb.from('place_activities').update({ status, reviewed_by: profile.id, reviewed_at: new Date().toISOString() }).eq('id', a.id));
-    list.reload();
-  }, status === 'published' ? 'Activité publiée' : 'Activité refusée');
+  const moderate = (a: Activity, status: 'published' | 'rejected') => {
+    let note: string | null = null;
+    if (status === 'rejected') {
+      note = window.prompt(`Motif du refus de « ${a.name} » :`);
+      if (note === null) return;
+    }
+    void run(async () => {
+      check(await sb.from('place_activities').update(moderationRow(status, profile.id, note)).eq('id', a.id));
+      list.reload();
+    }, status === 'published' ? 'Activité publiée' : 'Activité refusée');
+  };
   const remove = (a: Activity) => {
     if (!window.confirm(`Supprimer l’activité « ${a.name} » ?`)) return;
     void run(async () => { check(await sb.from('place_activities').delete().eq('id', a.id)); list.reload(); }, 'Activité supprimée');
@@ -68,7 +76,7 @@ export function Activities({ initialPlaceId = '' }: { initialPlaceId?: string } 
       <div className="card">
         <h2>Filtrer les activités</h2>
         <Field label="Lieu">
-          <select value={placeId} onChange={(e) => setPlaceId(e.target.value)}>
+          <select value={placeId} disabled={!!initialPlaceId} onChange={(e) => setPlaceId(e.target.value)}>
             <option value="">Tous les lieux</option>
             {(places.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name} · {p.city}</option>)}
           </select>
@@ -80,7 +88,7 @@ export function Activities({ initialPlaceId = '' }: { initialPlaceId?: string } 
       {canWrite && <div className="card">
         <h2>{editing ? 'Modifier une activité' : 'Ajouter une activité'}</h2>
         <Field label="Lieu associé">
-          <select value={placeId} onChange={(e) => setPlaceId(e.target.value)}>
+          <select value={placeId} disabled={!!initialPlaceId} onChange={(e) => setPlaceId(e.target.value)}>
             <option value="">Choisir un lieu existant</option>
             {(places.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name} · {p.city}</option>)}
           </select>
