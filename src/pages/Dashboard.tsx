@@ -12,7 +12,7 @@ export function Dashboard() {
       if (r.error) throw new Error(r.error.message);
       return (r.count ?? 0) as number;
     };
-    const [published, pending, subs, reports, activeAds, photosUnconfirmed, placesMissingGps, noCategory, pendingApplications, approvedMerchants, activeCampaigns, pendingCampaigns, premiumPayments, paidAdBilling] = await Promise.all([
+    const [published, pending, subs, reports, activeAds, photosUnconfirmed, placesMissingGps, noCategory, pendingApplications, approvedMerchants, activeCampaigns, pendingCampaigns, pendingActivities, premiumPayments, paidAdBilling] = await Promise.all([
       count('places', (q) => q.eq('status', 'published')),
       count('places', (q) => q.eq('status', 'pending')),
       count('source_submissions', (q) => q.eq('status', 'pending')),
@@ -25,13 +25,14 @@ export function Dashboard() {
       count('merchant_accounts', (q) => q.not('approved_at', 'is', null)),
       count('campaigns', (q) => q.eq('status', 'active')),
       count('campaigns', (q) => q.eq('status', 'pending')),
+      count('place_activities', (q) => q.eq('status', 'pending')),
       must(await sb.from('premium_payments').select('amount,currency,status').eq('status', 'completed')) as PaymentRow[] | null,
       must(await sb.from('ad_billing').select('price_xaf').eq('paid', true)) as BillingRow[] | null,
     ]);
     const ads = must(await sb.from('ads').select('id,title,status,placement,impressions,clicks').order('impressions', { ascending: false }).limit(10)) as AdRow[] | null;
     const premiumRevenue = (premiumPayments ?? []).filter((p) => p.currency === 'XAF').reduce((sum, p) => sum + Number(p.amount || 0), 0);
     const adsRevenue = (paidAdBilling ?? []).reduce((sum, p) => sum + Number(p.price_xaf || 0), 0);
-    return { published, pending, subs, reports, activeAds, photosUnconfirmed, placesMissingGps, noCategory, pendingApplications, approvedMerchants, activeCampaigns, pendingCampaigns, revenueXaf: premiumRevenue + adsRevenue, ads: ads ?? [] };
+    return { published, pending, subs, reports, activeAds, photosUnconfirmed, placesMissingGps, noCategory, pendingApplications, approvedMerchants, activeCampaigns, pendingCampaigns, pendingActivities, revenueXaf: premiumRevenue + adsRevenue, ads: ads ?? [] };
   }, []);
   const d = s.data;
   return (
@@ -76,6 +77,7 @@ export function Dashboard() {
               <div className="partner-stat"><span className="partner-stat-icon"><i className="ti ti-speakerphone" /></span><div><b>{d.activeCampaigns}</b><small>Campagnes actives</small></div><button onClick={() => go('campaigns')} aria-label="Voir les campagnes"><i className="ti ti-arrow-up-right" /></button></div>
               <div className="partner-stat"><span className="partner-stat-icon"><i className="ti ti-hourglass" /></span><div><b>{d.pendingCampaigns}</b><small>Campagnes à valider</small></div><button onClick={() => go('campaigns')} aria-label="Examiner les campagnes"><i className="ti ti-arrow-up-right" /></button></div>
               <div className="partner-stat"><span className="partner-stat-icon"><i className="ti ti-user-check" /></span><div><b>{d.pendingApplications}</b><small>Candidatures à examiner</small></div><button onClick={() => go('applications')} aria-label="Examiner les candidatures"><i className="ti ti-arrow-up-right" /></button></div>
+              <div className="partner-stat"><span className="partner-stat-icon"><i className="ti ti-ticket" /></span><div><b>{d.pendingActivities}</b><small>Activités à valider</small></div><button onClick={() => go('activities')} aria-label="Valider les activités"><i className="ti ti-arrow-up-right" /></button></div>
             </div>
           </section>
         </>

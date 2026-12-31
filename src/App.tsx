@@ -10,6 +10,7 @@ import { Dashboard } from './pages/Dashboard.tsx';
 import { Status } from './pages/Status.tsx';
 import { Reports } from './pages/Reports.tsx';
 import { Places } from './pages/Places.tsx';
+import { Activities } from './pages/Activities.tsx';
 import { Submissions, Reports as Signalements, Reviews } from './pages/Moderation.tsx';
 import { Messages } from './pages/Messages.tsx';
 import { Ads } from './pages/Ads.tsx';
@@ -36,6 +37,7 @@ const PAGES: PageDef[] = [
   { id: 'packs', label: 'Packs', icon: 'ti-packages', need: 'campaigns.manage', el: AdPacks },
   { id: 'requests', label: 'Demandes', icon: 'ti-message-check', need: 'requests.review', el: Requests },
   { id: 'places', label: 'Lieux', icon: 'ti-map-pin', need: 'places.view', el: Places, tab: true },
+  { id: 'activities', label: 'Activités', icon: 'ti-ticket', need: 'places.write', el: Activities },
   { id: 'import', label: 'Importation', icon: 'ti-upload', need: 'places.import', el: Import },
   { id: 'ads', label: 'Publicités Balade', icon: 'ti-speakerphone', need: 'ads.manage', el: Ads, tab: true },
   { id: 'ad-controls', label: 'Contrôle publicitaire', icon: 'ti-adjustments', need: 'ads.manage', el: AdControls },
@@ -55,7 +57,7 @@ const PAGES: PageDef[] = [
 ];
 const NAV_GROUPS = [
   { id: 'overview', label: 'Accueil & pilotage', icon: 'ti-layout-dashboard', pages: ['queue', 'dashboard', 'reports', 'status'] },
-  { id: 'places', label: 'Lieux & contenus', icon: 'ti-map-pin', pages: ['places', 'proposals', 'import', 'subs', 'cities', 'cats'] },
+  { id: 'places', label: 'Lieux & contenus', icon: 'ti-map-pin', pages: ['places', 'activities', 'proposals', 'import', 'subs', 'cities', 'cats'] },
   { id: 'moderation', label: 'Modération & support', icon: 'ti-shield-check', pages: ['flags', 'messages', 'reviews', 'requests', 'errors'] },
   { id: 'growth', label: 'Publicité & partenaires', icon: 'ti-speakerphone', pages: ['ads', 'ad-controls', 'campaigns', 'packs', 'promo', 'applications'] },
   { id: 'management', label: 'Gestion', icon: 'ti-settings', pages: ['premium', 'users', 'settings'] },
