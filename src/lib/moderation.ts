@@ -1,3 +1,5 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+
 export type ModerationStatus = 'pending' | 'published' | 'rejected';
 
 export interface ModerationRow {
@@ -30,4 +32,33 @@ export function moderationRow(
     reviewed_at: now,
     reviewer_note: status === 'rejected' ? note!.trim() : null,
   };
+}
+
+type MutationResult = { data: { id: string }[] | null; error: { message: string } | null };
+
+/**
+ * D2/D3 : mise à jour sécurisée. Exige le statut initial attendu (deux
+ * modérateurs simultanés : la deuxième écriture ne réceptionne plus 0 ligne
+ * silencieusement) et au moins une ligne touchée — PostgREST ne signale pas un
+ * UPDATE à 0 ligne, qui deviendrait sinon un toast de succès fictif.
+ */
+export async function updateActivity(
+  sb: SupabaseClient,
+  values: ModerationRow | Record<string, unknown>,
+  id: string,
+  expectedStatus: ModerationStatus | null,
+  failure: string,
+): Promise<void> {
+  let q = sb.from('place_activities').update(values).eq('id', id);
+  if (expectedStatus !== null) q = q.eq('status', expectedStatus);
+  const { data, error } = (await q.select('id')) as MutationResult;
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error(failure);
+}
+
+/** D3 : suppression vérifiée — 0 ligne supprimée = erreur explicite, jamais un succès. */
+export async function deleteActivity(sb: SupabaseClient, id: string): Promise<void> {
+  const { data, error } = (await sb.from('place_activities').delete().eq('id', id).select('id')) as MutationResult;
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error('Aucune activité supprimée : elle a peut-être déjà été supprimée.');
 }

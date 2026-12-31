@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { can } from '../lib/permissions.ts';
-import { moderationRow } from '../lib/moderation.ts';
+import { deleteActivity, moderationRow, updateActivity } from '../lib/moderation.ts';
 import { Field, Loading, check, fmtDate, must, useApp, useLoad, useRun } from '../ui.tsx';
 
 interface PlaceOption { id: string; name: string; city: string }
@@ -15,7 +15,7 @@ const empty = (): ActivityForm => ({ name: '', description: '', price: '', image
 
 /** Gestion et modération des activités rattachées aux fiches de lieux existantes. */
 export function Activities({ initialPlaceId = '' }: { initialPlaceId?: string } = {}) {
-  const { sb, profile } = useApp();
+  const { sb, profile, toast } = useApp();
   const { run, busy } = useRun();
   const canWrite = can(profile.role, 'places.write');
   const places = useLoad(async () => (must(await sb.from('places').select('id,name,city').is('deleted_at', null).order('name')) as PlaceOption[] | null) ?? [], []);
@@ -49,12 +49,17 @@ export function Activities({ initialPlaceId = '' }: { initialPlaceId?: string } 
       price_amount: price, price_currency: 'XAF', image_url: form.image.trim() || null,
       source_url: form.source.trim() || null,
     };
-    if (editing) check(await sb.from('place_activities').update(row).eq('id', editing));
-    else check(await sb.from('place_activities').insert({ ...row, status: 'pending', created_by: profile.id }));
+    if (editing) await updateActivity(sb, row, editing, null, 'Aucune activité mise à jour : elle a peut-être été supprimée entre-temps.');
+    else {
+      const created = await sb.from('place_activities').insert({ ...row, status: 'pending', created_by: profile.id }).select('id');
+      check(created);
+      if (!created.data?.length) throw new Error('L’activité n’a pas été créée.');
+    }
     reset(); list.reload();
   }, editing ? 'Activité mise à jour' : 'Activité ajoutée');
 
   const moderate = (a: Activity, status: Activity['status']) => {
+    if (!canWrite) return toast('Droits insuffisants.', true);
     let note: string | null = null;
     if (status === 'rejected') {
       note = window.prompt(`Motif du refus de « ${a.name} » :`);
@@ -65,13 +70,14 @@ export function Activities({ initialPlaceId = '' }: { initialPlaceId?: string } 
       }
     }
     void run(async () => {
-      check(await sb.from('place_activities').update(moderationRow(status, profile.id, note)).eq('id', a.id));
+      await updateActivity(sb, moderationRow(status, profile.id, note), a.id, a.status, 'Activité modifiée entre-temps par un autre compte : rechargez puis réessayez.');
       list.reload();
     }, status === 'published' ? 'Activité publiée' : status === 'rejected' ? 'Activité refusée' : 'Activité remise en attente');
   };
   const remove = (a: Activity) => {
+    if (!canWrite) return toast('Droits insuffisants.', true);
     if (!window.confirm(`Supprimer l’activité « ${a.name} » ?`)) return;
-    void run(async () => { check(await sb.from('place_activities').delete().eq('id', a.id)); list.reload(); }, 'Activité supprimée');
+    void run(async () => { await deleteActivity(sb, a.id); list.reload(); }, 'Activité supprimée');
   };
 
   return (
