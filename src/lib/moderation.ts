@@ -1,17 +1,29 @@
 export type ModerationStatus = 'pending' | 'published' | 'rejected';
 
+export interface ModerationRow {
+  status: ModerationStatus;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  reviewer_note: string | null;
+}
+
 /**
- * Ligne d'update pour modérer une activité : le refus exige une note du
- * modérateur (reviewer_note), la publication l'efface pour ne pas laisser
- * traîner l'ancien motif d'un refus antérieur.
+ * Construit exclusivement les champs de modération.
+ * Un refus exige un motif ; un retour en attente efface toutes les anciennes
+ * métadonnées de revue ; une publication efface un éventuel ancien motif.
  */
 export function moderationRow(
-  status: 'published' | 'rejected',
+  status: ModerationStatus,
   reviewerId: string,
   note: string | null,
   now = new Date().toISOString(),
-): { status: ModerationStatus; reviewed_by: string; reviewed_at: string; reviewer_note: string | null } {
-  if (status === 'rejected' && !note?.trim()) throw new Error('La note du refus est obligatoire.');
+): ModerationRow {
+  if (status === 'rejected' && !note?.trim()) {
+    throw new Error('La note du refus est obligatoire.');
+  }
+  if (status === 'pending') {
+    return { status, reviewed_by: null, reviewed_at: null, reviewer_note: null };
+  }
   return {
     status,
     reviewed_by: reviewerId,
