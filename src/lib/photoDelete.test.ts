@@ -41,3 +41,19 @@ test('succès : aucun orphelin', async () => {
   );
   assert.equal(r.orphan, null);
 });
+
+test('le Storage qui rejette (promesse rejetée) reste signalé comme orphelin, pas propagé', async () => {
+  const r = await deletePhoto(
+    () => Promise.resolve(ok),
+    () => Promise.reject(new Error('network down')),
+  );
+  assert.equal(r.orphan, 'network down');
+});
+
+test('un rejet non-Error du Storage est aussi signalé', async () => {
+  const r = await deletePhoto(
+    () => Promise.resolve(ok),
+    () => Promise.reject('boom'),
+  );
+  assert.equal(r.orphan, 'boom');
+});

@@ -24,3 +24,11 @@ test('un contact texte n’a pas de href', () => {
   const c = contactLink('Brazzaville, quartier');
   assert.equal('href' in c, false);
 });
+
+test('les plages numériques et faux numéros restent du texte', () => {
+  assert.equal(contactLink('2024-2025').kind, 'text');
+  assert.equal(contactLink('2024 - 2025').kind, 'text');
+  assert.equal(contactLink('20242025').kind, 'text');
+  assert.equal(contactLink('1234567').kind, 'text'); // 7 chiffres, ni +, ni 0 initial
+  assert.equal(contactLink('9876543').kind, 'text');
+});

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { can } from '../lib/permissions.ts';
+import { UNSAVED_MSG } from '../lib/navigation.ts';
 import { Activities } from './Activities.tsx';
 import { compressImage } from '../lib/image.ts';
 import { deletePhoto } from '../lib/photoDelete.ts';
@@ -41,7 +42,7 @@ const toForm = (f: F): PlaceForm => {
 };
 
 export function Places() {
-  const { sb, profile, toast, markDirty } = useApp();
+  const { sb, profile, toast, markDirty, dirty } = useApp();
   const canWrite = can(profile.role, 'places.write');
   const canModerate = can(profile.role, 'places.moderate');
   const [editing, setEditing] = useState<F | null>(null);
@@ -117,7 +118,7 @@ export function Places() {
     await run(async () => { check(await sb.rpc(fn, { p_ids: ids })); setSel(new Set()); list.reload(); }, kind === 'trash' ? 'Mis à la corbeille' : kind === 'restore' ? 'Restaurés' : 'Supprimés définitivement');
   };
 
-  if (editing) return <Editor f={editing} setF={setEditing} cats={cats.data ?? []} canWrite={canWrite} onClose={() => { setEditing(null); markDirty(false); list.reload(); }} />;
+  if (editing) return <Editor f={editing} setF={setEditing} cats={cats.data ?? []} canWrite={canWrite} onClose={() => { if (dirty && !window.confirm(UNSAVED_MSG)) return; setEditing(null); markDirty(false); list.reload(); }} />;
   return (
     <>
       <div className="places-heading"><div><span className="places-eyebrow">CATALOGUE</span><h1>Lieux</h1><p className="muted">Recherchez, vérifiez et gérez les fiches de vos destinations.</p></div>{can(profile.role, 'places.propose') && view === 'active' && <button className="primary places-add" onClick={() => void open(null)}>＋ Ajouter un lieu</button>}</div>
@@ -166,12 +167,19 @@ export function Places() {
 }
 
 function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => void; cats: Cat[]; canWrite: boolean; onClose: () => void }) {
-  const { sb, profile, markDirty, toast } = useApp();
+  const { sb, profile, markDirty } = useApp();
   const { run, busy } = useRun();
   const [errors, setErrors] = useState<string[]>([]);
+  // Dernier état du formulaire rendu : l'enregistrement doit préserver les
+  // saisies faites pendant la sauvegarde, pas écraser avec le f figé au clic.
+  const fRef = useRef(f);
+  useEffect(() => { fRef.current = f; }, [f]);
+  // Compteur d'éditions : si l'utilisateur tape pendant l'enregistrement,
+  // dirty ne doit pas être effacé à la fin du save.
+  const edits = useRef(0);
   // Chaque édition marque la fiche « non enregistrée » : sans cela, la garde de
   // navigation ne détecte rien dans l'éditeur Places.
-  const set = <K extends keyof F>(k: K, v: F[K]) => { setF({ ...f, [k]: v }); markDirty(true); };
+  const set = <K extends keyof F>(k: K, v: F[K]) => { edits.current += 1; setF({ ...f, [k]: v }); markDirty(true); };
   const readOnly = !canWrite && f.id !== null && f.status !== 'draft' && f.status !== 'pending';
   const photos = useLoad(async () => (f.id ? ((must(await sb.from('place_photos').select('id,storage_path,credit,rights_confirmed,source_url,license,license_url').eq('place_id', f.id).order('sort')) as Photo[] | null) ?? []) : []), [f.id]);
   const [credit, setCredit] = useState('');
@@ -187,6 +195,7 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
     if (f.coords.trim() && !parseLatLng(f.coords)) e.push('Position illisible : collez « latitude, longitude » (copiée depuis Google Maps).');
     setErrors(e);
     if (e.length) return;
+    const editsAtSave = edits.current;
     await run(async () => {
       const row = {
         name: f.name.trim(), description: f.description.trim() || null, category_id: form.category_id, city: f.city.trim(), neighborhood: f.neighborhood.trim() || null, address: f.address.trim() || null,
@@ -198,8 +207,11 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
       else { const r = must(await sb.from('places').insert({ ...row, created_by: profile.id, is_demo: false }).select('id').single()) as { id: string }; id = r.id; }
       const price = { place_id: id, basis: f.basis, kind: f.basis === 'free' || f.basis === 'unknown' ? null : f.kind || null, min_amount: f.basis === 'free' || f.basis === 'unknown' ? null : form.min, max_amount: f.kind === 'range' ? form.max : null, extra_fees: form.extraFees, currency: 'XAF' };
       check(await sb.from('price_ranges').upsert(price, { onConflict: 'place_id' }));
-      setF({ ...f, id });
-      markDirty(false);
+      // On repart du dernier état rendu (fRef) : les saisies faites pendant la
+      // sauvegarde sont conservées. dirty n'est effacé que si rien n'a changé
+      // depuis le début du save — sinon les saisies en cours restent « non enregistrées ».
+      setF({ ...fRef.current, id });
+      if (edits.current === editsAtSave) markDirty(false);
     }, 'Lieu enregistré');
   };
   const upload = async () => {
@@ -252,9 +264,10 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
         () => sb.storage.from(bucket).remove([p.storage_path, thumbPath(p.storage_path)]),
       );
       // Stockage non atomique avec la base : en cas d'échec, le fichier restant
-      // est orphelin — signalé pour nettoyage, la fiche reste juste.
-      if (orphan) toast('Photo retirée de la fiche, mais un fichier reste dans le stockage : ' + orphan, true);
+      // est orphelin. On lève une erreur APRÈS le reload : le toast de réussite
+      // de run() ne doit jamais écraser cet avertissement.
       photos.reload();
+      if (orphan) throw new Error('Photo retirée de la fiche, mais un fichier reste dans le stockage : ' + orphan);
     }, 'Photo supprimée');
   };
   const togglePhoto = (p: Photo) => run(async () => {
@@ -383,7 +396,7 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
             <Field label="Fiabilité des informations"><select value={f.verification} onChange={(e) => set('verification', e.target.value)}><option value="unverified">Non vérifiées</option><option value="declared">Déclaratives</option><option value="verified">Vérifiées</option></select></Field>
           </div>
           <p className="muted">Dernière vérification : {fmtDate(f.last_verified_at)}</p>
-          <button onClick={() => { setF({ ...f, last_verified_at: new Date().toISOString(), verification: 'verified' }); markDirty(true); }}>Marquer vérifié aujourd'hui</button>
+          <button onClick={() => { edits.current += 1; setF({ ...f, last_verified_at: new Date().toISOString(), verification: 'verified' }); markDirty(true); }}>Marquer vérifié aujourd'hui</button>
         </div>
       )}
       {!canWrite && <p className="muted">Votre lieu sera enregistré « en attente » : un administrateur le validera avant publication.</p>}

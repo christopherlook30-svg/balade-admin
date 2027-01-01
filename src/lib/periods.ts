@@ -47,7 +47,15 @@ export function ctr(clicks: number, impressions: number): string {
  */
 export function fmtDate(d: string | null): string {
   if (!d) return '—';
-  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : new Date(d).toLocaleDateString('fr-FR');
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
+  if (m) {
+    const [y, mo, da] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    const t = new Date(Date.UTC(y, mo - 1, da));
+    // Date-only sans fuseau, mais refus d'une date inexistante (2027-13-99).
+    return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === da ? `${m[3]}/${m[2]}/${m[1]}` : '—';
+  }
+  const t = new Date(d);
+  return Number.isNaN(t.getTime()) ? '—' : t.toLocaleDateString('fr-FR');
 }
 
 const q = (s: string) => `"${s.replace(/"/g, '""')}"`;

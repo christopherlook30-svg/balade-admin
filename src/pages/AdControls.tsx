@@ -142,7 +142,7 @@ export function AdControls() {
         <h2>Médiation Unity Ads</h2>
         <p className="muted">Unity Ads n’est pas un SDK indépendant : c’est un réseau de médiation intégré à AdMob. L’adaptateur Unity est déjà inclus dans l’APK par le plugin Expo — il n’y a donc <b>aucun identifiant Unity ni aucun secret à saisir ici</b> (Game ID et placement se règlent dans le tableau de bord AdMob, rubrique Médiation). Une annonce Unity ne peut être proposée que si le format AdMob correspondant est autorisé : un interrupteur activé ne prouve jamais qu’une annonce s’affiche, le remplissage dépend du réseau Unity et le test réel se fait sur l’app (écran de diagnostic).</p>
         <div className="ad-setting">
-          <label className="ad-setting-toggle"><input type="checkbox" style={{ width: 'auto' }} checked={Boolean(val('admob_enabled'))} onChange={(e) => setDraft((p) => ({ ...p, admob_enabled: e.target.checked }))} /> <b>Activation globale Unity — c’est l’interrupteur AdMob global</b></label>
+          <label className="ad-setting-toggle"><input type="checkbox" style={{ width: 'auto' }} checked={Boolean(val('admob_enabled'))} onChange={(e) => setDraft((p) => ({ ...p, admob_enabled: e.target.checked }))} /> <b>AdMob global — maître de l’activation globale Unity</b></label>
           <p className="muted">Même clé que « AdMob activé » (groupe Général), présentée ici car Unity en dépend. Attention : le désactiver coupe <b>tous</b> les formats AdMob (bandeau, interstitiel, natif, récompensé), pas seulement Unity.</p>
           <p className="muted"><span className="badge">{unityGlobalBadge}</span> {unityGlobalDetail}</p>
         </div>

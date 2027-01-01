@@ -17,6 +17,10 @@ export async function deletePhoto(
 ): Promise<{ orphan: string | null }> {
   const { error } = await deleteRow();
   if (error) throw new Error(error.message);
-  const { error: rmError } = await removeFiles();
-  return { orphan: rmError ? rmError.message : null };
+  try {
+    const { error: rmError } = await removeFiles();
+    return { orphan: rmError ? rmError.message : null };
+  } catch (error) {
+    return { orphan: error instanceof Error ? error.message : String(error) };
+  }
 }

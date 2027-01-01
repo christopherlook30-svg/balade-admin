@@ -10,8 +10,12 @@ export type ContactLink =
 export function contactLink(raw: string): ContactLink {
   const c = raw.trim();
   if (/^[^@\s]+@[^@\s]+$/.test(c)) return { kind: 'email', href: `mailto:${c}` };
+  if (!/^\+?[\d\s().-]+$/.test(c)) return { kind: 'text' };
   const digits = c.replace(/\D/g, '');
-  const phoneChars = /^\+?[\d\s().-]+$/.test(c);
-  if (phoneChars && digits.length >= 6 && digits.length <= 15) return { kind: 'phone', href: `tel:${c.replace(/[\s()-]/g, '')}` };
-  return { kind: 'text' };
+  if (digits.length < 6 || digits.length > 15) return { kind: 'text' };
+  // Plage du type « 2024-2025 » : deux groupes de 4 chiffres, ce n'est pas un numéro.
+  if (/^\d{4}[\s.-]+\d{4}$/.test(c)) return { kind: 'text' };
+  // Nombre brut court sans « + » ni « 0 » initial : référence, série, année…
+  if (!c.startsWith('+') && !c.startsWith('0') && !c.startsWith('(') && digits.length < 10) return { kind: 'text' };
+  return { kind: 'phone', href: `tel:${c.replace(/[\s()-]/g, '')}` };
 }

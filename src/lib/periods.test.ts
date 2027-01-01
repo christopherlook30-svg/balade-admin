@@ -51,3 +51,9 @@ test('fmtDate : valeur absente', () => {
   assert.equal(fmtDate(null), '—');
   assert.equal(fmtDate(''), '—');
 });
+
+test('fmtDate : date malformée → affichage neutre, jamais « Invalid Date »', () => {
+  assert.equal(fmtDate('abc'), '—');
+  assert.equal(fmtDate('2027-13-99'), '—');
+  assert.equal(fmtDate('2027-02-30'), '—');
+});

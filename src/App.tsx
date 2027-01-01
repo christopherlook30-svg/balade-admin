@@ -93,6 +93,9 @@ function Login({ sb }: { sb: SupabaseClient }) {
     : /email not confirmed/i.test(m) ? 'Adresse e-mail non confirmée. Vérifiez votre boîte de réception.'
     : /rate limit|too many/i.test(m) ? 'Trop de tentatives. Réessayez dans un instant.' : m;
   const go = async () => {
+    // Mêmes conditions que le bouton « Se connecter » : Entrée ne doit pas
+    // contourner le disabled (champs vides ou requête déjà en cours).
+    if (busy || !email || !pw) return;
     setBusy(true); setMsg(null);
     const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password: pw });
     if (error) setMsg('Connexion impossible : ' + frError(error.message));
@@ -171,7 +174,7 @@ export default function App() {
   // redemande d'abandonner des modifications qui n'existent plus).
   const signOut = async () => {
     if (dirty && !window.confirm(UNSAVED_MSG)) return;
-    setDirty(false); setPageTitle(null); setMore(false);
+    setDirty(false); setPageTitle(null); setMore(false); setProblem(null);
     await sb.auth.signOut();
   };
   if (userId === undefined) return <div className="content"><p className="muted">Chargement…</p></div>;
@@ -204,7 +207,7 @@ export default function App() {
   );
 
   return (
-    <Ctx.Provider value={{ sb, profile, go, markDirty: (d = true) => setDirty(d), setTitle: setPageTitle, toast: (text, bad = false) => setToastMsg({ text, bad }) }}>
+    <Ctx.Provider value={{ sb, profile, go, dirty, markDirty: (d = true) => setDirty(d), setTitle: setPageTitle, toast: (text, bad = false) => setToastMsg({ text, bad }) }}>
       <div className="shell">
         <nav className="side" aria-label="Navigation">
           <div className="brand"><span className="brand-mark"><i className="ti ti-map-2" aria-hidden="true" /></span><span className="brand-copy">Balade <small>STUDIO · ADMINISTRATION</small></span></div>
