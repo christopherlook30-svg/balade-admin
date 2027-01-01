@@ -95,7 +95,7 @@ function Login({ sb }: { sb: SupabaseClient }) {
   const go = async () => {
     // Mêmes conditions que le bouton « Se connecter » : Entrée ne doit pas
     // contourner le disabled (champs vides ou requête déjà en cours).
-    if (busy || !email || !pw) return;
+    if (busy || !email.trim() || !pw) return;
     setBusy(true); setMsg(null);
     const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password: pw });
     if (error) setMsg('Connexion impossible : ' + frError(error.message));
@@ -114,8 +114,8 @@ function Login({ sb }: { sb: SupabaseClient }) {
       <Field label="E-mail"><input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
       <Field label="Mot de passe"><div style={{ display: 'flex', gap: 6 }}><input type={show ? 'text' : 'password'} autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void go(); }} /><button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Masquer le mot de passe' : 'Afficher le mot de passe'} aria-pressed={show} style={{ flex: '0 0 auto' }}>{show ? 'Masquer' : 'Afficher'}</button></div></Field>
       {msg && <p className={/^(Connexion impossible|Envoi impossible|Indiquez votre e-mail)/.test(msg) ? 'err' : 'muted'}>{msg}</p>}
-      <p><button className="primary" disabled={busy || !email || !pw} onClick={() => void go()}>Se connecter</button></p>
-      {!busy && (!email || !pw) && <p className="muted">Renseignez l'e-mail et le mot de passe pour activer la connexion.</p>}
+      <p><button className="primary" disabled={busy || !email.trim() || !pw} onClick={() => void go()}>Se connecter</button></p>
+      {!busy && (!email.trim() || !pw) && <p className="muted">Renseignez l'e-mail et le mot de passe pour activer la connexion.</p>}
       <p><button disabled={busy} onClick={() => void reset()}>Mot de passe oublié ?</button></p>
       <p><button onClick={() => { clearConfig(); location.reload(); }}>Changer de serveur</button></p>
     </div></div>
@@ -174,8 +174,9 @@ export default function App() {
   // redemande d'abandonner des modifications qui n'existent plus).
   const signOut = async () => {
     if (dirty && !window.confirm(UNSAVED_MSG)) return;
+    const { error } = await sb.auth.signOut();
+    if (error) { setProblem('Déconnexion impossible : ' + error.message); return; }
     setDirty(false); setPageTitle(null); setMore(false); setProblem(null);
-    await sb.auth.signOut();
   };
   if (userId === undefined) return <div className="content"><p className="muted">Chargement…</p></div>;
   if (!userId) return <Login sb={sb} />;
