@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Field, Loading, check, must, useApp, useLoad, useRun } from '../ui.tsx';
+import { unityFormatState } from '../lib/unityMediation.ts';
 
 type Setting = { key: string; label: string; kind: 'bool' | 'int' | 'text'; help: string; initial: boolean | number | string; group: string };
 const SETTINGS: Setting[] = [
@@ -80,6 +81,13 @@ const LIMITS: Record<string, [number, number]> = {
 const AD_SETTINGS = SETTINGS.filter((s) => !['latest_version', 'download_url', 'release_notes'].includes(s.key));
 const AD_GROUPS = [...new Set(AD_SETTINGS.map((s) => s.group))];
 
+// Formats pilotables pour la médiation Unity : mêmes clés que le mobile, aucune clé « unity_* ».
+const UNITY_FORMATS = [
+  { key: 'admob_banner_enabled', unitKey: 'admob_banner_unit', name: 'Bandeau', help: 'Le bandeau doit être autorisé pour qu’AdMob puisse proposer une place à Unity. Même clé que « Bandeau AdMob activé ».' },
+  { key: 'admob_interstitial_enabled', unitKey: 'admob_interstitial_unit', name: 'Interstitial', help: 'L’interstitiel plein écran doit être autorisé. Même clé que « Interstitial AdMob activé ».' },
+  { key: 'admob_rewarded_enabled', unitKey: 'admob_rewarded_unit', name: 'Rewarded', help: 'La vidéo récompensée doit être autorisée. Même clé que « Rewarded activé », déjà désactivée par défaut : ne jamais l’activer en production sans test sur l’app.' },
+] as const;
+
 export function AdControls() {
   const { sb } = useApp();
   const list = useLoad(async () => {
@@ -90,6 +98,15 @@ export function AdControls() {
   const [draft, setDraft] = useState<Record<string, unknown>>({});
   const val = (key: string) => key in draft ? draft[key] : (list.data?.[key] ?? AD_SETTINGS.find((s) => s.key === key)?.initial);
   const dirty = Object.keys(draft).length > 0;
+
+  // État global de la médiation Unity : Unity ne peut servir qu'avec les deux interrupteurs maîtres.
+  const unityGlobalOn = Boolean(val('ads_enabled')) && Boolean(val('admob_enabled'));
+  const unityGlobalBadge = unityGlobalOn ? 'Actif' : 'Bloqué';
+  const unityGlobalDetail = !val('ads_enabled')
+    ? 'Les annonces globales Balade sont désactivées : aucun format, Unity compris, ne peut servir.'
+    : !val('admob_enabled')
+    ? 'AdMob global est désactivé : les formats Unity sont bloqués.'
+    : 'Les formats sont autorisés selon les interrupteurs ci-dessous (un identifiant de production valide est requis hors mode test).';
 
   const save = () => run(async () => {
     const rows = AD_SETTINGS.map((s) => {
@@ -121,6 +138,36 @@ export function AdControls() {
     <p className="muted">Les réglages sont regroupés par format. Les plafonds Balade direct et AdMob restent indépendants pour les bandeaux et les annonces natives ; le plafond plein écran est partagé selon les règles du moteur.</p>
     <Loading s={list} />
     {list.data && <>
+      <section className="card ad-settings-group">
+        <h2>Médiation Unity Ads</h2>
+        <p className="muted">Unity Ads n’est pas un SDK indépendant : c’est un réseau de médiation intégré à AdMob. L’adaptateur Unity est déjà inclus dans l’APK par le plugin Expo — il n’y a donc <b>aucun identifiant Unity ni aucun secret à saisir ici</b> (Game ID et placement se règlent dans le tableau de bord AdMob, rubrique Médiation). Une annonce Unity ne peut être proposée que si le format AdMob correspondant est autorisé : un interrupteur activé ne prouve jamais qu’une annonce s’affiche, le remplissage dépend du réseau Unity et le test réel se fait sur l’app (écran de diagnostic).</p>
+        <div className="ad-setting">
+          <label className="ad-setting-toggle"><input type="checkbox" style={{ width: 'auto' }} checked={Boolean(val('admob_enabled'))} onChange={(e) => setDraft((p) => ({ ...p, admob_enabled: e.target.checked }))} /> <b>AdMob global — maître de l’activation globale Unity</b></label>
+          <p className="muted">Même clé que « AdMob activé » (groupe Général), présentée ici car Unity en dépend. Attention : le désactiver coupe <b>tous</b> les formats AdMob (bandeau, interstitiel, natif, récompensé), pas seulement Unity.</p>
+          <p className="muted"><span className="badge">{unityGlobalBadge}</span> {unityGlobalDetail}</p>
+        </div>
+        {UNITY_FORMATS.map((f) => {
+          const s = unityFormatState({
+            adsEnabled: Boolean(val('ads_enabled')),
+            admobEnabled: Boolean(val('admob_enabled')),
+            formatEnabled: Boolean(val(f.key)),
+            testMode: Boolean(val('ads_test_mode')),
+            unit: String(val(f.unitKey) ?? ''),
+          });
+          const badge = s.active ? 'Prêt' : 'Bloqué';
+          const detail = s.blocker === 'ads' ? 'Les annonces globales Balade sont désactivées.'
+            : s.blocker === 'admob' ? 'AdMob global est désactivé.'
+            : s.blocker === 'format' ? `Le format ${f.name} est désactivé.`
+            : s.blocker === 'unit' ? 'Aucun identifiant AdMob de production valide (requis hors mode test).'
+            : s.needsProductionUnit ? 'Actif en mode test seulement : renseigne un identifiant ca-app-pub-… valide avant la production.'
+            : 'Format autorisé ; l’affichage réel dépend du remplissage Unity (non garanti).';
+          return <div className="ad-setting" key={f.key}>
+            <label className="ad-setting-toggle"><input type="checkbox" style={{ width: 'auto' }} checked={Boolean(val(f.key))} onChange={(e) => setDraft((p) => ({ ...p, [f.key]: e.target.checked }))} /> <b>Activation {f.name} (AdMob + médiation Unity)</b></label>
+            <p className="muted">{f.help}</p>
+            <p className="muted"><span className="badge">{badge}</span> {detail}</p>
+          </div>;
+        })}
+      </section>
       {AD_GROUPS.map((group) => <section className="card ad-settings-group" key={group}>
         <h2>{group}</h2>
         {AD_SETTINGS.filter((s) => s.group === group).map((s) => <div className="ad-setting" key={s.key}>

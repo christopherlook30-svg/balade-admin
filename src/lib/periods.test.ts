@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ctr, delta, periodRange, toCsv } from './periods.ts';
+import { ctr, delta, fmtDate, periodRange, toCsv } from './periods.ts';
 
 test('7 derniers jours et période précédente de même longueur', () => {
   const p = periodRange('7d', '2026-11-10');
@@ -34,4 +34,26 @@ test('évolution et taux de clic', () => {
 });
 test('CSV avec guillemets échappés', () => {
   assert.equal(toCsv([['Titre', 'Clics'], ['Pizza "Mama"', 38]]), '"Titre";"Clics"\n"Pizza ""Mama""";38');
+});
+
+test('fmtDate : une date ISO sans heure est rendue sans décalage de fuseau', () => {
+  // Régression : new Date('2026-12-31') en fuseau négatif affichait 30/12.
+  assert.equal(fmtDate('2026-12-31'), '31/12/2026');
+  assert.equal(fmtDate('2027-01-01'), '01/01/2027');
+  assert.equal(fmtDate('2026-06-15'), '15/06/2026');
+});
+
+test('fmtDate : un horodatage complet reste converti en heure locale', () => {
+  assert.match(fmtDate('2026-11-10T12:00:00Z'), /^\d{2}\/\d{2}\/\d{4}$/);
+});
+
+test('fmtDate : valeur absente', () => {
+  assert.equal(fmtDate(null), '—');
+  assert.equal(fmtDate(''), '—');
+});
+
+test('fmtDate : date malformée → affichage neutre, jamais « Invalid Date »', () => {
+  assert.equal(fmtDate('abc'), '—');
+  assert.equal(fmtDate('2027-13-99'), '—');
+  assert.equal(fmtDate('2027-02-30'), '—');
 });
