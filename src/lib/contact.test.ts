@@ -4,6 +4,9 @@ import { contactLink } from './contact.ts';
 
 test('e-mail → lien mailto', () => {
   assert.deepEqual(contactLink('jean@exemple.cg'), { kind: 'email', href: 'mailto:jean@exemple.cg' });
+  assert.equal(contactLink('a@b.fr?subject=Urgent').kind, 'text');
+  assert.equal(contactLink('a@b.fr&body=spam').kind, 'text');
+  assert.equal(contactLink('a@b.fr#fragment').kind, 'text');
 });
 
 test('numéro de téléphone valide → lien tel', () => {
@@ -31,4 +34,7 @@ test('les plages numériques et faux numéros restent du texte', () => {
   assert.equal(contactLink('20242025').kind, 'text');
   assert.equal(contactLink('1234567').kind, 'text'); // 7 chiffres, ni +, ni 0 initial
   assert.equal(contactLink('9876543').kind, 'text');
+  assert.equal(contactLink('2024 2025 2026').kind, 'text');
+  assert.equal(contactLink('2024-2025-2026').kind, 'text');
+  assert.deepEqual(contactLink('+242 06 123 45 67'), { kind: 'phone', href: 'tel:+242061234567' });
 });
