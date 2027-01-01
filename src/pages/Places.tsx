@@ -177,9 +177,17 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
   // Compteur d'éditions : si l'utilisateur tape pendant l'enregistrement,
   // dirty ne doit pas être effacé à la fin du save.
   const edits = useRef(0);
-  // Chaque édition marque la fiche « non enregistrée » : sans cela, la garde de
-  // navigation ne détecte rien dans l'éditeur Places.
-  const set = <K extends keyof F>(k: K, v: F[K]) => { edits.current += 1; setF({ ...f, [k]: v }); markDirty(true); };
+  const active = useRef(true);
+  useEffect(() => () => { active.current = false; }, []);
+  // Mettre à jour la ref synchroniquement évite qu'un callback GPS asynchrone
+  // reparte d'un ancien rendu et écrase les champs saisis entre-temps.
+  const set = <K extends keyof F>(k: K, v: F[K]) => {
+    edits.current += 1;
+    const next = { ...fRef.current, [k]: v };
+    fRef.current = next;
+    setF(next);
+    markDirty(true);
+  };
   const readOnly = !canWrite && f.id !== null && f.status !== 'draft' && f.status !== 'pending';
   const photos = useLoad(async () => (f.id ? ((must(await sb.from('place_photos').select('id,storage_path,credit,rights_confirmed,source_url,license,license_url').eq('place_id', f.id).order('sort')) as Photo[] | null) ?? []) : []), [f.id]);
   const [credit, setCredit] = useState('');
@@ -210,7 +218,12 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
       // On repart du dernier état rendu (fRef) : les saisies faites pendant la
       // sauvegarde sont conservées. dirty n'est effacé que si rien n'a changé
       // depuis le début du save — sinon les saisies en cours restent « non enregistrées ».
-      setF({ ...fRef.current, id });
+      // L'utilisateur peut fermer l'éditeur pendant la requête : ne pas
+      // réinjecter alors le record dans le parent (ce qui le rouvrirait).
+      if (!active.current) return;
+      const saved = { ...fRef.current, id };
+      fRef.current = saved;
+      setF(saved);
       if (edits.current === editsAtSave) markDirty(false);
     }, 'Lieu enregistré');
   };
