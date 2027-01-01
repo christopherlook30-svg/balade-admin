@@ -32,7 +32,9 @@ export interface UnityFormatStatus {
 }
 
 export function unityFormatState(s: UnityFormatState): UnityFormatStatus {
-  const unitValid = /^ca-app-pub-\d+\/\d+$/.test(s.unit.trim());
+  // 3940256099942544 = identifiants d'exemple publiés par Google : formalement
+  // valides mais pas des identifiants de production réels.
+  const unitValid = /^ca-app-pub-(?!3940256099942544\/)[0-9]+\/[0-9]+$/.test(s.unit.trim());
   const blocker: UnityBlocker | null = !s.adsEnabled ? 'ads'
     : !s.admobEnabled ? 'admob'
     : !s.formatEnabled ? 'format'

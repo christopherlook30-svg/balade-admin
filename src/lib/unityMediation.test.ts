@@ -55,3 +55,10 @@ test('un identifiant Unity ne passe jamais pour un identifiant de bloc AdMob', (
   assert.equal(s.active, false);
   assert.equal(s.blocker, 'unit');
 });
+
+test('les identifiants d’exemple publiés par Google ne valent pas production', () => {
+  const s = unityFormatState({ ...base, unit: 'ca-app-pub-3940256099942544/6300978111', testMode: false });
+  assert.equal(s.active, false);
+  assert.equal(s.blocker, 'unit');
+  assert.equal(s.needsProductionUnit, true);
+});
