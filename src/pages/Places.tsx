@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { can } from '../lib/permissions.ts';
 import { Activities } from './Activities.tsx';
 import { compressImage } from '../lib/image.ts';
+import { deletePhoto } from '../lib/photoDelete.ts';
 import { parseLatLng, validatePlace, type PlaceForm } from '../lib/validate.ts';
 import { publicUrl } from '../supabase.ts';
 import { Errors, Field, Loading, check, errText, fmtDate, must, useApp, useLoad, useRun } from '../ui.tsx';
@@ -40,7 +41,7 @@ const toForm = (f: F): PlaceForm => {
 };
 
 export function Places() {
-  const { sb, profile, toast } = useApp();
+  const { sb, profile, toast, markDirty } = useApp();
   const canWrite = can(profile.role, 'places.write');
   const canModerate = can(profile.role, 'places.moderate');
   const [editing, setEditing] = useState<F | null>(null);
@@ -116,7 +117,7 @@ export function Places() {
     await run(async () => { check(await sb.rpc(fn, { p_ids: ids })); setSel(new Set()); list.reload(); }, kind === 'trash' ? 'Mis à la corbeille' : kind === 'restore' ? 'Restaurés' : 'Supprimés définitivement');
   };
 
-  if (editing) return <Editor f={editing} setF={setEditing} cats={cats.data ?? []} canWrite={canWrite} onClose={() => { setEditing(null); list.reload(); }} />;
+  if (editing) return <Editor f={editing} setF={setEditing} cats={cats.data ?? []} canWrite={canWrite} onClose={() => { setEditing(null); markDirty(false); list.reload(); }} />;
   return (
     <>
       <div className="places-heading"><div><span className="places-eyebrow">CATALOGUE</span><h1>Lieux</h1><p className="muted">Recherchez, vérifiez et gérez les fiches de vos destinations.</p></div>{can(profile.role, 'places.propose') && view === 'active' && <button className="primary places-add" onClick={() => void open(null)}>＋ Ajouter un lieu</button>}</div>
@@ -165,10 +166,12 @@ export function Places() {
 }
 
 function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => void; cats: Cat[]; canWrite: boolean; onClose: () => void }) {
-  const { sb, profile } = useApp();
+  const { sb, profile, markDirty, toast } = useApp();
   const { run, busy } = useRun();
   const [errors, setErrors] = useState<string[]>([]);
-  const set = <K extends keyof F>(k: K, v: F[K]) => setF({ ...f, [k]: v });
+  // Chaque édition marque la fiche « non enregistrée » : sans cela, la garde de
+  // navigation ne détecte rien dans l'éditeur Places.
+  const set = <K extends keyof F>(k: K, v: F[K]) => { setF({ ...f, [k]: v }); markDirty(true); };
   const readOnly = !canWrite && f.id !== null && f.status !== 'draft' && f.status !== 'pending';
   const photos = useLoad(async () => (f.id ? ((must(await sb.from('place_photos').select('id,storage_path,credit,rights_confirmed,source_url,license,license_url').eq('place_id', f.id).order('sort')) as Photo[] | null) ?? []) : []), [f.id]);
   const [credit, setCredit] = useState('');
@@ -196,6 +199,7 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
       const price = { place_id: id, basis: f.basis, kind: f.basis === 'free' || f.basis === 'unknown' ? null : f.kind || null, min_amount: f.basis === 'free' || f.basis === 'unknown' ? null : form.min, max_amount: f.kind === 'range' ? form.max : null, extra_fees: form.extraFees, currency: 'XAF' };
       check(await sb.from('price_ranges').upsert(price, { onConflict: 'place_id' }));
       setF({ ...f, id });
+      markDirty(false);
     }, 'Lieu enregistré');
   };
   const upload = async () => {
@@ -240,8 +244,16 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
     if (!window.confirm('Supprimer cette photo ?\nElle sera effacée du stockage et retirée de la fiche.')) return;
     void run(async () => {
       const bucket = p.storage_path.startsWith('moderation/') || p.storage_path.startsWith('proposals/') ? 'proposal-photos' : 'place-photos';
-      check(await sb.storage.from(bucket).remove([p.storage_path, thumbPath(p.storage_path)]));
-      check(await sb.from('place_photos').delete().eq('id', p.id));
+      // Base d'abord, stockage ensuite : un échec de suppression de ligne laisse
+      // les fichiers intacts (jamais de référence cassée). Le contraire créait
+      // une fiche pointant vers un fichier déjà effacé.
+      const { orphan } = await deletePhoto(
+        () => sb.from('place_photos').delete().eq('id', p.id),
+        () => sb.storage.from(bucket).remove([p.storage_path, thumbPath(p.storage_path)]),
+      );
+      // Stockage non atomique avec la base : en cas d'échec, le fichier restant
+      // est orphelin — signalé pour nettoyage, la fiche reste juste.
+      if (orphan) toast('Photo retirée de la fiche, mais un fichier reste dans le stockage : ' + orphan, true);
       photos.reload();
     }, 'Photo supprimée');
   };
@@ -371,7 +383,7 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
             <Field label="Fiabilité des informations"><select value={f.verification} onChange={(e) => set('verification', e.target.value)}><option value="unverified">Non vérifiées</option><option value="declared">Déclaratives</option><option value="verified">Vérifiées</option></select></Field>
           </div>
           <p className="muted">Dernière vérification : {fmtDate(f.last_verified_at)}</p>
-          <button onClick={() => setF({ ...f, last_verified_at: new Date().toISOString(), verification: 'verified' })}>Marquer vérifié aujourd'hui</button>
+          <button onClick={() => { setF({ ...f, last_verified_at: new Date().toISOString(), verification: 'verified' }); markDirty(true); }}>Marquer vérifié aujourd'hui</button>
         </div>
       )}
       {!canWrite && <p className="muted">Votre lieu sera enregistré « en attente » : un administrateur le validera avant publication.</p>}

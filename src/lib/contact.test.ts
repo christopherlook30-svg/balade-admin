@@ -1,0 +1,26 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { contactLink } from './contact.ts';
+
+test('e-mail → lien mailto', () => {
+  assert.deepEqual(contactLink('jean@exemple.cg'), { kind: 'email', href: 'mailto:jean@exemple.cg' });
+});
+
+test('numéro de téléphone valide → lien tel', () => {
+  assert.deepEqual(contactLink('+242 06 123 45 67'), { kind: 'phone', href: 'tel:+242061234567' });
+  assert.deepEqual(contactLink('0612345678'), { kind: 'phone', href: 'tel:0612345678' });
+  assert.deepEqual(contactLink('(01) 42-68-53'), { kind: 'phone', href: 'tel:01426853' });
+});
+
+test('tout le reste en texte simple, jamais un lien mort', () => {
+  assert.equal(contactLink('Marie du centre-ville').kind, 'text');
+  assert.equal(contactLink('contact urgence 123').kind, 'text'); // lettres → pas un numéro
+  assert.equal(contactLink('12345').kind, 'text'); // trop court (< 6 chiffres)
+  assert.equal(contactLink('12345678901234567890').kind, 'text'); // trop long (> 15)
+  assert.equal(contactLink('').kind, 'text');
+});
+
+test('un contact texte n’a pas de href', () => {
+  const c = contactLink('Brazzaville, quartier');
+  assert.equal('href' in c, false);
+});

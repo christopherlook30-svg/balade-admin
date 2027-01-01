@@ -535,5 +535,4 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
  .tabs{left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom))}
 }
 @media(prefers-reduced-motion:reduce){.page-stage,.live .dot2{animation:none}button,.metric-card,.quality-card,.performance-track i{transition:none}}
-@media (max-width:899px){.item{flex-wrap:wrap}}
 .morestats summary{cursor:pointer;color:var(--sub);font-weight:600;margin:4px 0 10px}

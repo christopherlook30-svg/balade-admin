@@ -1,0 +1,71 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { navDecision, UNSAVED_MSG } from './navigation.ts';
+
+test('page déjà ouverte : jamais de confirmation, le dirty est préservé', () => {
+  let asked = 0;
+  const d = navDecision('places', 'places', true, () => { asked++; return true; });
+  assert.equal(d, 'same-page');
+  assert.equal(asked, 0);
+});
+
+test('dirty sans confirmation acceptée : on reste (blocked)', () => {
+  const msgs: string[] = [];
+  const d = navDecision('places', 'reports', true, (m) => { msgs.push(m); return false; });
+  assert.equal(d, 'blocked');
+  assert.deepEqual(msgs, [UNSAVED_MSG]);
+});
+
+test('dirty avec confirmation acceptée : on part', () => {
+  const d = navDecision('places', 'reports', true, () => true);
+  assert.equal(d, 'leave');
+});
+
+test('sans dirty : aucune confirmation, on part', () => {
+  let asked = 0;
+  const d = navDecision('places', 'reports', false, () => { asked++; return true; });
+  assert.equal(d, 'leave');
+  assert.equal(asked, 0);
+});
+
+// Régressions sur le câblage réel (les hooks React ne tournent pas dans node:test) :
+// on vérifie la source des pages, comme moderation.test.ts le fait déjà.
+const src = (p: string) => readFileSync(new URL(`../pages/${p}`, import.meta.url), 'utf8');
+
+test('Places : l’éditeur marque dirty à chaque édition et l’efface à l’enregistrement', () => {
+  const places = src('Places.tsx');
+  assert.match(places, /const set = <K extends keyof F>\(k: K, v: F\[K\]\) => \{ setF\(\{ \.\.\.f, \[k\]: v \}\); markDirty\(true\); \}/);
+  assert.match(places, /markDirty\(false\);\n\s*\}, 'Lieu enregistré'/);
+  assert.match(places, /onClose=\{\(\) => \{ setEditing\(null\); markDirty\(false\); list\.reload\(\); \}\}/);
+  assert.match(places, /verification: 'verified' \}\); markDirty\(true\); \}\}/);
+});
+
+test('Places : suppression photo base d’abord, stockage ensuite, orphelin signalé', () => {
+  const places = src('Places.tsx');
+  const fn = places.slice(places.indexOf('const removePhoto'), places.indexOf('const togglePhoto'));
+  const db = fn.indexOf("sb.from('place_photos').delete()");
+  const storage = fn.indexOf('sb.storage.from(bucket).remove(');
+  assert.ok(db > 0 && storage > 0 && db < storage, 'la ligne doit être supprimée avant les fichiers');
+  assert.match(fn, /if \(orphan\) toast\(/);
+});
+
+test('App : les deux boutons de déconnexion passent par le garde et réinitialisent dirty', () => {
+  const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  assert.equal(/sb\.auth\.signOut\(\)/.test(app.replace(/await sb\.auth\.signOut\(\);/, '')), false,
+    'aucun appel direct à signOut hors du handler protégé');
+  assert.match(app, /const signOut = async \(\) => \{\n\s*if \(dirty && !window\.confirm\(UNSAVED_MSG\)\) return;\n\s*setDirty\(false\); setPageTitle\(null\); setMore\(false\);/);
+  assert.equal((app.match(/onClick=\{\(\) => void signOut\(\)\}/g) ?? []).length, 4);
+});
+
+test('App : la navigation utilise navDecision et ne reset pas sur la page courante', () => {
+  const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  assert.match(app, /navDecision\(page, id, dirty, window\.confirm\)/);
+  assert.match(app, /if \(decision === 'same-page'\) \{ setMore\(false\); return; \}/);
+  assert.equal(/Quitter sans enregistrer \?/.test(app), false, 'le message vit dans UNSAVED_MSG');
+});
+
+test('Login : les erreurs de réinitialisation sont affichées en erreur', () => {
+  const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  assert.match(app, /\/\^\(Connexion impossible\|Envoi impossible\|Indiquez votre e-mail\)/);
+});

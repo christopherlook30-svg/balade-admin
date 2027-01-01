@@ -40,6 +40,16 @@ export function delta(cur: number, prev: number): string {
 export function ctr(clicks: number, impressions: number): string {
   return impressions > 0 ? `${((clicks / impressions) * 100).toFixed(1).replace('.', ',')} %` : '—';
 }
+/**
+ * Affiche une date ISO. Une date sans heure (AAAA-MM-JJ) est une date
+ * calendaire : elle est rendue telle quelle, sans conversion de fuseau
+ * (un horodatage complet reste converti en heure locale).
+ */
+export function fmtDate(d: string | null): string {
+  if (!d) return '—';
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : new Date(d).toLocaleDateString('fr-FR');
+}
+
 const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
 /** Export CSV simple d'une liste de lignes (annonceurs, comptabilité). */
 export function toCsv(rows: (string | number)[][]): string {

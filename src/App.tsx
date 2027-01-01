@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { can, isStaff, type Action } from './lib/permissions.ts';
+import { navDecision, UNSAVED_MSG } from './lib/navigation.ts';
 import { validateConfig } from './lib/validate.ts';
 import { clearConfig, loadConfig, makeClient, saveConfig, type Config } from './supabase.ts';
 import { useThemePref } from './theme.ts';
@@ -109,7 +110,7 @@ function Login({ sb }: { sb: SupabaseClient }) {
       <h1>Balade · Administration</h1>
       <Field label="E-mail"><input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
       <Field label="Mot de passe"><div style={{ display: 'flex', gap: 6 }}><input type={show ? 'text' : 'password'} autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void go(); }} /><button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Masquer le mot de passe' : 'Afficher le mot de passe'} aria-pressed={show} style={{ flex: '0 0 auto' }}>{show ? 'Masquer' : 'Afficher'}</button></div></Field>
-      {msg && <p className={msg.startsWith('Connexion impossible') ? 'err' : 'muted'}>{msg}</p>}
+      {msg && <p className={/^(Connexion impossible|Envoi impossible|Indiquez votre e-mail)/.test(msg) ? 'err' : 'muted'}>{msg}</p>}
       <p><button className="primary" disabled={busy || !email || !pw} onClick={() => void go()}>Se connecter</button></p>
       {!busy && (!email || !pw) && <p className="muted">Renseignez l'e-mail et le mot de passe pour activer la connexion.</p>}
       <p><button disabled={busy} onClick={() => void reset()}>Mot de passe oublié ?</button></p>
@@ -165,12 +166,20 @@ export default function App() {
   }, [more]);
 
   if (!config || !sb) return <Setup onDone={setConfig} />;
+  // a572b2c : la déconnexion passe par la même confirmation que la navigation,
+  // et réinitialise l'état « non enregistré » (sinon la prochaine navigation
+  // redemande d'abandonner des modifications qui n'existent plus).
+  const signOut = async () => {
+    if (dirty && !window.confirm(UNSAVED_MSG)) return;
+    setDirty(false); setPageTitle(null); setMore(false);
+    await sb.auth.signOut();
+  };
   if (userId === undefined) return <div className="content"><p className="muted">Chargement…</p></div>;
   if (!userId) return <Login sb={sb} />;
-  if (problem) return <div className="content"><div className="card"><p className="err">Erreur : {problem}</p><button onClick={() => void sb.auth.signOut()}>Se déconnecter</button></div></div>;
+  if (problem) return <div className="content"><div className="card"><p className="err">Erreur : {problem}</p><button onClick={() => void signOut()}>Se déconnecter</button></div></div>;
   if (!profile) return <div className="content"><p className="muted">Chargement du profil…</p></div>;
   if (!isStaff(profile.role)) {
-    return <div className="content"><div className="card"><h1>Accès refusé</h1><p>Ce compte n'a pas accès à l'administration. Demandez un rôle au super administrateur.</p><button onClick={() => void sb.auth.signOut()}>Se déconnecter</button></div></div>;
+    return <div className="content"><div className="card"><h1>Accès refusé</h1><p>Ce compte n'a pas accès à l'administration. Demandez un rôle au super administrateur.</p><button onClick={() => void signOut()}>Se déconnecter</button></div></div>;
   }
 
   const visible = PAGES.filter((p) => can(profile.role, p.need));
@@ -179,9 +188,13 @@ export default function App() {
   const groups = NAV_GROUPS.map((g) => ({ ...g, items: visible.filter((p) => (g.pages as readonly string[]).includes(p.id)) })).filter((g) => g.items.length > 0);
   const tabs = visible.filter((p) => ['queue', 'dashboard', 'places'].includes(p.id));
   const filteredGroups = groups.map((g) => ({ ...g, items: g.items.filter((p) => !navSearch.trim() || p.label.toLocaleLowerCase('fr').includes(navSearch.trim().toLocaleLowerCase('fr')) || g.label.toLocaleLowerCase('fr').includes(navSearch.trim().toLocaleLowerCase('fr'))) })).filter((g) => g.items.length > 0);
-  // a572b2c : confirmation avant de quitter une fiche non enregistrée
+  // a572b2c : confirmation avant de quitter une fiche non enregistrée.
+  // Cliquer sur la page déjà ouverte ne réinitialise rien (les éditions survivraient
+  // sinon au reset, et la fiche n'est pas re-montée) : on referme juste le menu.
   const go = (id: string) => {
-    if (dirty && !window.confirm('Quitter sans enregistrer ? Les modifications seront perdues.')) return;
+    const decision = navDecision(page, id, dirty, window.confirm);
+    if (decision === 'same-page') { setMore(false); return; }
+    if (decision === 'blocked') return;
     setDirty(false); setPageTitle(null); setPage(id); setMore(false); window.scrollTo({ top: 0 });
   };
   const themeBtn = (
@@ -206,7 +219,7 @@ export default function App() {
               </div>}
             </section>)}
           </div>
-          <div className="side-account"><span className="account-avatar">{(profile.display_name || profile.email || 'B').charAt(0).toUpperCase()}</span><span className="account-copy"><b>{profile.display_name || 'Équipe Balade'}</b><small>{profile.role.replace('_', ' ')}</small></span><button className="account-exit" title="Se déconnecter" aria-label="Se déconnecter" onClick={() => void sb.auth.signOut()}><i className="ti ti-logout" aria-hidden="true" /></button></div>
+          <div className="side-account"><span className="account-avatar">{(profile.display_name || profile.email || 'B').charAt(0).toUpperCase()}</span><span className="account-copy"><b>{profile.display_name || 'Équipe Balade'}</b><small>{profile.role.replace('_', ' ')}</small></span><button className="account-exit" title="Se déconnecter" aria-label="Se déconnecter" onClick={() => void signOut()}><i className="ti ti-logout" aria-hidden="true" /></button></div>
         </nav>
         <header className="topbar">
           <div className="topbar-context"><small><span>ESPACE DE PILOTAGE</span><i className="ti ti-chevron-right" aria-hidden="true" />{current?.label}</small><b>{pageTitle ?? current?.label}</b></div>
@@ -235,7 +248,7 @@ export default function App() {
               {filteredGroups.length === 0 && <p className="muted">Aucune rubrique trouvée.</p>}
             </div>
             <button className="nl" onClick={theme.next}><i className={`ti ${THEME_ICON[theme.pref]}`} aria-hidden="true" />{THEME_LABEL[theme.pref]}</button>
-            <button className="nl" onClick={() => void sb.auth.signOut()}><i className="ti ti-logout" aria-hidden="true" />Quitter</button>
+            <button className="nl" onClick={() => void signOut()}><i className="ti ti-logout" aria-hidden="true" />Quitter</button>
           </div>
         </div>
       )}

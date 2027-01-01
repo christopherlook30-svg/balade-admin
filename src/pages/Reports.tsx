@@ -34,6 +34,12 @@ export function Reports() {
     { label: 'Clics sur les pubs', k: 'ad_clicks' }, { label: 'Soumissions', k: 'new_submissions' },
   ];
   const max = Math.max(1, ...(c?.daily.map((d) => d.sessions) ?? [1]));
+  // Suggestion Graphify : marque JSX identique partagé entre les deux listes de stats.
+  const statCard = (x: { label: string; k: keyof Rep }) => {
+    if (!c || !p) return null;
+    const d = delta(Number(c[x.k]), Number(p[x.k]));
+    return <div className="stat" key={x.k}><b>{Number(c[x.k])}</b><span>{x.label}</span><br /><em className={d.startsWith('+') || d === 'nouveau' ? 'up' : d.startsWith('-') ? 'down' : ''}>{d} vs période précédente</em></div>;
+  };
   const csv = () => {
     if (!c) return;
     const rows: (string | number)[][] = [['Période', `${period.cur.from} au ${period.cur.to}`], [], ['Indicateur', 'Valeur'], ...kpis.map((x) => [x.label, Number(c[x.k])]), [], ['Annonce', 'Affichages', 'Clics'], ...c.top_ads.map((a) => [a.title, Number(a.impressions), Number(a.clicks)])];
@@ -51,18 +57,12 @@ export function Reports() {
       {c && p && (
         <>
           <div className="stats">
-            {kpis.slice(0, 3).map((x) => {
-              const d = delta(Number(c[x.k]), Number(p[x.k]));
-              return <div className="stat" key={x.k}><b>{Number(c[x.k])}</b><span>{x.label}</span><br /><em className={d.startsWith('+') || d === 'nouveau' ? 'up' : d.startsWith('-') ? 'down' : ''}>{d} vs période précédente</em></div>;
-            })}
+            {kpis.slice(0, 3).map(statCard)}
           </div>
           <details className="morestats">
             <summary>Autres chiffres ({kpis.length - 3})</summary>
             <div className="stats">
-              {kpis.slice(3).map((x) => {
-                const d = delta(Number(c[x.k]), Number(p[x.k]));
-                return <div className="stat" key={x.k}><b>{Number(c[x.k])}</b><span>{x.label}</span><br /><em className={d.startsWith('+') || d === 'nouveau' ? 'up' : d.startsWith('-') ? 'down' : ''}>{d} vs période précédente</em></div>;
-              })}
+              {kpis.slice(3).map(statCard)}
             </div>
           </details>
           <div className="card">

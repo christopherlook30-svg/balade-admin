@@ -56,4 +56,4 @@ export function Loading({ s }: { s: { loading: boolean; error: string | null; re
   if (s.error) return <p className="err">Erreur : {s.error}{s.reload && <> <button onClick={s.reload}>Réessayer</button></>}</p>;
   return null;
 }
-export const fmtDate = (d: string | null): string => (d ? new Date(d).toLocaleDateString('fr-FR') : '—');
+export { fmtDate } from './lib/periods.ts';

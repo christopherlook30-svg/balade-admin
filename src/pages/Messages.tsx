@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { contactLink } from '../lib/contact.ts';
 import { Loading, check, fmtDate, must, useApp, useLoad, useRun } from '../ui.tsx';
 
 interface Msg { id: string; created_at: string; kind: string; message: string; contact: string | null; app_version: string | null; handled: boolean }
@@ -25,16 +26,18 @@ export function Messages() {
       <Loading s={list} />
       <div className="card">
         {(list.data ?? []).length === 0 && !list.loading && <p className="muted">Aucun message.</p>}
-        {(list.data ?? []).map((m) => (
-          <div className="item" key={m.id} style={{ alignItems: 'flex-start' }}>
+        {(list.data ?? []).map((m) => {
+          const contact = m.contact ? contactLink(m.contact) : null;
+          return <div className="item" key={m.id} style={{ alignItems: 'flex-start' }}>
             <div>
               <span className="badge">{KIND[m.kind] ?? m.kind}</span> <span className="muted">{fmtDate(m.created_at)}{m.app_version ? ` · v${m.app_version}` : ''}</span>
               <div style={{ margin: '6px 0', whiteSpace: 'pre-wrap' }}>{m.message}</div>
-              <div className="muted">Contact : {m.contact ? (/^[^@\s]+@[^@\s]+$/.test(m.contact) ? <a href={`mailto:${m.contact}`}>{m.contact}</a> : <a href={`tel:${m.contact.replace(/\s/g, '')}`}>{m.contact}</a>) : 'non indiqué'}{m.contact && <> <button style={{ padding: '2px 8px', fontSize: 12 }} onClick={() => void copy(m.contact!)}>Copier</button></>}</div>
+              {/* mailto pour un e-mail, tel pour un numéro valide, texte simple sinon (jamais de lien mort) */}
+              <div className="muted">Contact : {contact ? (contact.kind === 'text' ? m.contact : <a href={contact.href}>{m.contact}</a>) : 'non indiqué'}{m.contact && <> <button style={{ padding: '2px 8px', fontSize: 12 }} onClick={() => void copy(m.contact!)}>Copier</button></>}</div>
             </div>
             <button className={m.handled ? '' : 'primary'} onClick={() => void mark(m)}>{m.handled ? 'Rouvrir' : 'Marquer traité'}</button>
-          </div>
-        ))}
+          </div>;
+        })}
       </div>
     </>
   );
