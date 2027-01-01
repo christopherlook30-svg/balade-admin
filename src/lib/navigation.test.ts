@@ -35,14 +35,14 @@ const src = (p: string) => readFileSync(new URL(`../pages/${p}`, import.meta.url
 
 test('Places : l’éditeur marque dirty à chaque édition et l’efface à l’enregistrement', () => {
   const places = src('Places.tsx');
-  assert.match(places, /const set = <K extends keyof F>\(k: K, v: F\[K\]\) => \{ edits\.current \+= 1; setF\(\{ \.\.\.f, \[k\]: v \}\); markDirty\(true\); \}/);
+  assert.match(places, /const set = <K extends keyof F>\(k: K, v: F\[K\]\) => \{[\s\S]*?fRef\.current[\s\S]*?markDirty\(true\);[\s\S]*?\}/);
   assert.match(places, /verification: 'verified' \}\); markDirty\(true\); \}\}/);
 });
 
 test('Places : le save préserve les saisies faites pendant la sauvegarde et garde dirty si nécessaire', () => {
   const places = src('Places.tsx');
   // fRef = dernier état rendu, pas le f figé au clic
-  assert.match(places, /setF\(\{ \.\.\.fRef\.current, id \}\);/);
+  assert.match(places, /const saved = \{ \.\.\.fRef\.current, id \};[\s\S]*?setF\(saved\);/);
   assert.equal(/setF\(\{ \.\.\.f, id \}\)/.test(places), false, 'ne jamais réécrire avec le f capturé au début du save');
   // dirty n'est effacé que si aucune édition n'est survenue pendant le save
   assert.match(places, /if \(edits\.current === editsAtSave\) markDirty\(false\);/);
@@ -70,13 +70,13 @@ test('App : les deux boutons de déconnexion passent par le garde et réinitiali
   const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
   assert.equal(/sb\.auth\.signOut\(\)/.test(app.replace(/await sb\.auth\.signOut\(\);/, '')), false,
     'aucun appel direct à signOut hors du handler protégé');
-  assert.match(app, /const signOut = async \(\) => \{\n\s*if \(dirty && !window\.confirm\(UNSAVED_MSG\)\) return;\n\s*setDirty\(false\); setPageTitle\(null\); setMore\(false\); setProblem\(null\);/);
+  assert.match(app, /const signOut = async \(\) => \{\n\s*if \(dirty && !window\.confirm\(UNSAVED_MSG\)\) return;\n\s*const \{ error \} = await sb\.auth\.signOut\(\);\n\s*if \(error\) \{ setProblem\('Déconnexion impossible/);
   assert.equal((app.match(/onClick=\{\(\) => void signOut\(\)\}/g) ?? []).length, 4);
 });
 
 test('Login : Entrée ne contourne pas le disabled du bouton (champs vides ou busy)', () => {
   const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
-  assert.match(app, /const go = async \(\) => \{\n\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*if \(busy \|\| !email \|\| !pw\) return;/);
+  assert.match(app, /const go = async \(\) => \{\n\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*if \(busy \|\| !email\.trim\(\) \|\| !pw\) return;/);
 });
 
 test('App : la navigation utilise navDecision et ne reset pas sur la page courante', () => {
@@ -89,4 +89,21 @@ test('App : la navigation utilise navDecision et ne reset pas sur la page couran
 test('Login : les erreurs de réinitialisation sont affichées en erreur', () => {
   const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
   assert.match(app, /\/\^\(Connexion impossible\|Envoi impossible\|Indiquez votre e-mail\)/);
+});
+
+test('Places : les champs sont mis à jour depuis la dernière ref, pas un rendu périmé', () => {
+  const places = src('Places.tsx');
+  assert.match(places, /const next = \{ \.\.\.fRef\.current, \[k\]: v \};\s*fRef\.current = next;\s*setF\(next\);/);
+});
+
+test('Places : une sauvegarde terminée après fermeture ne réinjecte pas le formulaire', () => {
+  const places = src('Places.tsx');
+  assert.match(places, /const active = useRef\(true\);\s*useEffect\(\(\) => \(\) => \{ active\.current = false; \}, \[\]\);/);
+  assert.match(places, /if \(!active\.current\) return;[\s\S]*?const saved =/);
+});
+
+test('App : une adresse e-mail composée d’espaces ne permet pas de lancer la connexion', () => {
+  const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  assert.match(app, /if \(busy \|\| !email\.trim\(\) \|\| !pw\) return;/);
+  assert.match(app, /disabled=\{busy \|\| !email\.trim\(\) \|\| !pw\}/);
 });
