@@ -229,7 +229,12 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
   };
   const upload = async () => {
     if (!f.id || selectedFiles.length === 0) return;
-    if (selectedFiles.length > 4) { setErrors(['Sélectionnez au maximum 4 images à la fois.']); return; }
+    if (!photos.data) { setErrors(['Attendez le chargement de la galerie avant d’ajouter des images.']); return; }
+    const remaining = Math.max(0, 4 - photos.data.length);
+    if (selectedFiles.length > remaining) {
+      setErrors([remaining === 0 ? 'Ce lieu possède déjà 4 images. Supprimez-en une avant d’en ajouter une autre.' : `Ce lieu possède déjà ${photos.data.length} image(s) : vous pouvez en ajouter ${remaining} au maximum.`]);
+      return;
+    }
     const batch = [...selectedFiles];
     await run(async () => {
       let sort = photos.data?.length ?? 0;
@@ -425,7 +430,7 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
 
       {canWrite && (
         <div className="card">
-          <div className="form-section-title"><span>05</span><div><h2>Galerie photos</h2><p className="muted">Ajoutez jusqu’à 4 images en une seule sélection.</p></div></div>
+          <div className="form-section-title"><span>05</span><div><h2>Galerie photos</h2><p className="muted">4 images maximum par lieu · {Math.max(0, 4 - (photos.data?.length ?? 0))} emplacement(s) disponible(s).</p></div></div>
           {!f.id ? <p className="muted">Enregistrez d'abord le lieu pour ajouter des photos.</p> : (
             <>
               <Loading s={photos} />
@@ -437,13 +442,13 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
               ))}
               <div className="photo-upload-panel">
                 <label className="photo-picker">
-                  <input type="file" accept="image/*" multiple onChange={(e) => { const files = Array.from(e.target.files ?? []); if (files.length > 4) { setErrors(['4 images maximum par envoi.']); setSelectedFiles(files.slice(0, 4)); } else { setErrors([]); setSelectedFiles(files); } e.currentTarget.value = ''; }} />
+                  <input type="file" accept="image/*" multiple disabled={photos.loading || !photos.data || photos.data.length >= 4} onChange={(e) => { const files = Array.from(e.target.files ?? []); const count = photos.data?.length; if (count === undefined) { setErrors(['Attendez le chargement de la galerie avant d’ajouter des images.']); setSelectedFiles([]); } else { const remaining = Math.max(0, 4 - count); if (files.length > remaining) { setErrors([remaining === 0 ? 'Ce lieu possède déjà 4 images.' : `Ce lieu possède déjà ${count} image(s) : ${remaining} ajout(s) maximum.`]); setSelectedFiles(files.slice(0, remaining)); } else { setErrors([]); setSelectedFiles(files); } } e.currentTarget.value = ''; }} />
                   <span className="photo-picker-icon">＋</span><b>Choisir des images</b><small>JPG, PNG ou WebP · 4 maximum à la fois</small>
                 </label>
                 {previews.length > 0 && <div className="photo-batch-grid">{previews.map(({ file, url }) => <div className="photo-batch-item" key={url}><img src={url} alt={file.name} /><span>{file.name}</span><button type="button" onClick={() => setSelectedFiles((items) => items.filter((item) => item !== file))} aria-label={`Retirer ${file.name}`}>×</button></div>)}</div>}
                 <Field label="Crédit / auteur commun aux images"><input value={credit} onChange={(e) => setCredit(e.target.value)} /></Field>
                 <label className="rights-check"><input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} /> Je détiens les droits ou l’autorisation de publier ces images.</label>
-                <button className="primary" disabled={busy || selectedFiles.length === 0} onClick={() => void upload()}>Envoyer {selectedFiles.length || ''} image(s)</button>
+                <button className="primary" disabled={busy || photos.loading || !photos.data || photos.data.length >= 4 || selectedFiles.length === 0} onClick={() => void upload()}>Envoyer {selectedFiles.length || ''} image(s)</button>
               </div>
               <p className="muted">Les images sont compressées automatiquement. Sans confirmation des droits, elles restent privées et ne sont pas visibles dans l’application. Enregistrez d’abord le lieu pour pouvoir envoyer sa galerie.</p>
             </>
