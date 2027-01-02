@@ -4,7 +4,7 @@ import { unityFormatState } from '../lib/unityMediation.ts';
 
 type Setting = { key: string; label: string; kind: 'bool' | 'int' | 'text'; help: string; initial: boolean | number | string; group: string };
 const SETTINGS: Setting[] = [
-  { group: 'Général', key: 'ads_enabled', label: 'Annonces directes Balade activées', kind: 'bool', initial: true, help: 'Active ou désactive les annonces directes Balade (bandeau, pop-up et listes). AdMob se règle séparément ci-dessous. Les comptes Premium restent sans publicité directe.' },
+  { group: 'Général', key: 'ads_enabled', label: 'Publicités Balade autorisées (interrupteur général)', kind: 'bool', initial: true, help: 'Interrupteur maître consommé par l’application : désactivé, les annonces directes Balade et AdMob ne sont plus initialisés ni affichés. Les comptes Premium restent sans publicité.' },
   { group: 'Général', key: 'admob_enabled', label: 'AdMob activé', kind: 'bool', initial: true, help: 'Autorise les formats AdMob activés individuellement ci-dessous.' },
   { group: 'Général', key: 'ads_test_mode', label: 'Mode test AdMob', kind: 'bool', initial: true, help: 'Utilise les identifiants de test Google. Désactive-le uniquement après avoir renseigné tes identifiants de production.' },
 
@@ -154,7 +154,7 @@ export function AdControls() {
             testMode: Boolean(val('ads_test_mode')),
             unit: String(val(f.unitKey) ?? ''),
           });
-          const badge = s.active ? 'Prêt' : 'Bloqué';
+          const badge = !s.active ? 'Bloqué' : s.needsProductionUnit ? 'Test uniquement' : 'Prêt';
           const detail = s.blocker === 'ads' ? 'Les annonces globales Balade sont désactivées.'
             : s.blocker === 'admob' ? 'AdMob global est désactivé.'
             : s.blocker === 'format' ? `Le format ${f.name} est désactivé.`
