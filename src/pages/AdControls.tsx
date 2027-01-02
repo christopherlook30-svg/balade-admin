@@ -4,7 +4,7 @@ import { unityFormatState } from '../lib/unityMediation.ts';
 
 type Setting = { key: string; label: string; kind: 'bool' | 'int' | 'text'; help: string; initial: boolean | number | string; group: string };
 const SETTINGS: Setting[] = [
-  { group: 'Général', key: 'ads_enabled', label: 'Publicités Balade autorisées (interrupteur général)', kind: 'bool', initial: true, help: 'Interrupteur maître consommé par l’application : désactivé, les annonces directes Balade et AdMob ne sont plus initialisés ni affichés. Les comptes Premium restent sans publicité.' },
+  { group: 'Général', key: 'ads_enabled', label: 'Annonces directes Balade activées', kind: 'bool', initial: true, help: 'Active ou désactive les annonces directes Balade (bandeau, pop-up et listes). AdMob se règle séparément ci-dessous. Les comptes Premium restent sans publicité directe.' },
   { group: 'Général', key: 'admob_enabled', label: 'AdMob activé', kind: 'bool', initial: true, help: 'Autorise les formats AdMob activés individuellement ci-dessous.' },
   { group: 'Général', key: 'ads_test_mode', label: 'Mode test AdMob', kind: 'bool', initial: true, help: 'Utilise les identifiants de test Google. Désactive-le uniquement après avoir renseigné tes identifiants de production.' },
 
@@ -154,13 +154,13 @@ export function AdControls() {
             testMode: Boolean(val('ads_test_mode')),
             unit: String(val(f.unitKey) ?? ''),
           });
-          const badge = !s.active ? 'Bloqué' : s.needsProductionUnit ? 'Test uniquement' : 'Prêt';
+          const badge = s.active ? 'Prêt' : 'Bloqué';
           const detail = s.blocker === 'ads' ? 'Les annonces globales Balade sont désactivées.'
             : s.blocker === 'admob' ? 'AdMob global est désactivé.'
             : s.blocker === 'format' ? `Le format ${f.name} est désactivé.`
             : s.blocker === 'unit' ? 'Aucun identifiant AdMob de production valide (requis hors mode test).'
             : s.needsProductionUnit ? 'Actif en mode test seulement : renseigne un identifiant ca-app-pub-… valide avant la production.'
-            : 'Format autorisé avec un identifiant de production ; l’affichage réel dépend du remplissage Unity (non garanti).';
+            : 'Format autorisé ; l’affichage réel dépend du remplissage Unity (non garanti).';
           return <div className="ad-setting" key={f.key}>
             <label className="ad-setting-toggle"><input type="checkbox" style={{ width: 'auto' }} checked={Boolean(val(f.key))} onChange={(e) => setDraft((p) => ({ ...p, [f.key]: e.target.checked }))} /> <b>Activation {f.name} (AdMob + médiation Unity)</b></label>
             <p className="muted">{f.help}</p>
