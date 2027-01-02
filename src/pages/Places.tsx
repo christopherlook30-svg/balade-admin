@@ -430,7 +430,7 @@ function Editor({ f, setF, cats, canWrite, onClose }: { f: F; setF: (f: F) => vo
 
       {canWrite && (
         <div className="card">
-          <div className="form-section-title"><span>05</span><div><h2>Galerie photos</h2><p className="muted">4 images maximum par lieu · ${Math.max(0, 4 - (photos.data?.length ?? 0))} emplacement(s) disponible(s).</p></div></div>
+          <div className="form-section-title"><span>05</span><div><h2>Galerie photos</h2><p className="muted">4 images maximum par lieu · {Math.max(0, 4 - (photos.data?.length ?? 0))} emplacement(s) disponible(s).</p></div></div>
           {!f.id ? <p className="muted">Enregistrez d'abord le lieu pour ajouter des photos.</p> : (
             <>
               <Loading s={photos} />
